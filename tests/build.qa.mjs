@@ -15,7 +15,7 @@ const files = [
   'src/host/native-session-metadata.ts', 'src/host/claude-sessions.ts',
   'assets/brand/iam-icona-negre.png', 'assets/brand/iam-icona-blanc.png',
   'assets/providers/claude.png', 'assets/providers/openai-dark.png', 'assets/providers/openai-light.png',
-  'assets/iam-cover.png', 'THIRD_PARTY_NOTICES.md',
+  'assets/iam-cover.png', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
 ];
 const buildScript = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
 
@@ -28,7 +28,7 @@ function fixture() {
     contributes: { panels: [{ entry: 'src/panel.tsx' }] },
   }));
   for (const name of files.slice(1)) {
-    writeFileSync(join(root, name), name.endsWith('.png')
+    writeFileSync(join(root, name), name.endsWith('.png') || name === 'LICENSE'
       ? readFileSync(new URL('../' + name, import.meta.url)) : `// Synthetic ${name}\n`);
   }
   writeFileSync(join(root, 'tests/ignored.test.ts'), 'SYNTHETIC_BUILD_PRIVATE_CANARY');
@@ -59,14 +59,14 @@ test('runtime packaging is repeatable and copies only the reviewed regular runti
 });
 
 test('runtime packaging refuses symlink sources and output ancestors without touching their targets', () => {
-  for (const link of ['src/worker.ts', 'assets/brand/iam-icona-negre.png', 'assets/providers', 'dist', 'dist/iam']) {
+  for (const link of ['src/worker.ts', 'assets/brand/iam-icona-negre.png', 'assets/providers', 'LICENSE', 'dist', 'dist/iam']) {
     const root = fixture();
     try {
       const guard = join(root, 'guard-target');
       mkdirSync(guard);
       writeFileSync(join(guard, 'canary'), 'SYNTHETIC_BUILD_GUARD');
       const target = join(root, link);
-      if (link.startsWith('src/') || link.startsWith('assets/')) {
+      if (!link.startsWith('dist')) {
         const directory = lstatSync(target).isDirectory();
         rmSync(target, { recursive: directory });
         symlinkSync(directory ? guard : join(guard, 'canary'), target, directory ? 'dir' : 'file');
@@ -78,7 +78,7 @@ test('runtime packaging refuses symlink sources and output ancestors without tou
       assert.equal(result.status, 1);
       assert.equal(readFileSync(join(guard, 'canary'), 'utf8'), 'SYNTHETIC_BUILD_GUARD');
       assert.deepEqual(readdirSync(guard), ['canary']);
-      if (link.startsWith('src/') || link.startsWith('assets/')) assert.equal(existsSync(join(root, 'dist')), false);
+      if (!link.startsWith('dist')) assert.equal(existsSync(join(root, 'dist')), false);
     } finally { rmSync(root, { recursive: true, force: true }); }
   }
 });

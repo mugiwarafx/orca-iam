@@ -14,10 +14,18 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mugiwarafx/orca-iam/releases/latest"><img src="https://img.shields.io/github/v/release/mugiwarafx/orca-iam?label=release&amp;color=2770b8" alt="Latest release"></a>
+  <a href="https://github.com/mugiwarafx/orca-iam/actions/workflows/checks.yml"><img src="https://github.com/mugiwarafx/orca-iam/actions/workflows/checks.yml/badge.svg?branch=main&amp;event=push" alt="Node checks on main"></a>
+  <a href="#get-started"><img src="https://img.shields.io/badge/Orca-%E2%89%A5%201.4.312-5865ad" alt="Requires Orca 1.4.312 or newer"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-357959" alt="MIT License"></a>
+</p>
+
+<p align="center">
   <a href="#get-started">Get started</a> ·
   <a href="docs/policy.md">Policy guide</a> ·
   <a href="docs/identity-resolution.md">How detection works</a> ·
-  <a href="#development">Development</a>
+  <a href="#development">Development</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 See which Claude and Codex profiles appear in your project's open conversations. Set provider and account rules for each project, then spot unexpected profiles without switching between tabs.
@@ -119,6 +127,12 @@ This version does not implement native chat/turn enforcement, policy revocation 
 
 The configuration itself can contain personal account selectors. Orca stores it as an ordinary plugin setting. General feedback excludes selectors, commands, environment values, names and paths. The explicit private selection check keeps only a minimal in-memory observation, hidden until revealed. Tests use synthetic canaries and example-domain emails. Read [design and source attribution](docs/design.md) for related work, deliberate exclusions and future host requirements.
 
+## Contributing
+
+Found a bug or have an idea? Start with the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Use fictional accounts and project names in public examples.
+
+For suspected data leaks or policy bypasses, follow the [security policy](SECURITY.md) before posting anything publicly.
+
 ## Development
 
 Use Node.js 24 or newer and the Orca **1.4.312** CLI. Orca loads TypeScript directly. There is no compilation or bundling step and there are no runtime package dependencies. The selected-account feature currently supports the standard macOS Orca app layout on stable 1.4 releases from 1.4.312, with the host's explicit profile pointer. Other layouts fail without guessing an executable or profile.
@@ -147,7 +161,7 @@ The command wrapper honors `ORCA_CLI_COMMAND`, then `ORCA_DEV_REPO_ROOT` (`orca-
 | `npm run check:artifact` | Render-check `dist/iam/` after building it. |
 | `npm run policy:check -- <file.json>` | Validate a policy with the schema and parser, including the setting's size limit. |
 
-`dist/iam/` contains the manifest, runtime TypeScript/TSX, two supplied brand PNGs, three provider PNGs, catalog cover and provider notice. Tests, scenarios, generated types, animation/SVG originals, documentation and development dependencies stay in the source tree. Build refuses symlink sources and output ancestors. Direct `orca plugin inspect .` treats the whole development tree as install content, which includes dependency symlinks after `npm ci`. Use `npm run inspect` for the clean payload. Packaging remains local and does not enable the plugin.
+`dist/iam/` contains the manifest, runtime TypeScript/TSX, two brand PNGs, three provider PNGs, catalog cover, license and third-party notices. Tests, scenarios, generated types, animation/SVG originals, guides and development dependencies stay in the source tree. Build refuses symlink sources and output ancestors. Direct `orca plugin inspect .` treats the whole development tree as install content, which includes dependency symlinks after `npm ci`. Use `npm run inspect` for the clean payload. Packaging remains local and does not enable the plugin.
 
 ## Brand assets
 
@@ -155,4 +169,6 @@ The fingerprint fin is supplied in six unchanged variants. The header uses the [
 
 Open the [agents hover SVG](assets/brand/iam-hover-agents.svg) or [iris hover SVG](assets/brand/iam-hover-iris.svg) as a standalone browser document for hover and keyboard focus. README image embeds do not provide that SVG interaction. The [brand preview](docs/brand.html) brings together all six variants, including the [dark](assets/brand/iam-icona-negre.png) and [light](assets/brand/iam-icona-blanc.png) static marks.
 
-The provider marks are covered by [third-party notices](THIRD_PARTY_NOTICES.md).
+## License
+
+Orca IAM is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the provider icons.

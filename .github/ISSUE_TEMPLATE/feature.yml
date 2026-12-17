@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a change to the IAM panel, policies or integrations.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use fictional accounts and projects. Report suspected vulnerabilities through the [security policy](https://github.com/mugiwarafx/orca-iam/security/policy).
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow and where it breaks down today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should IAM do?
+      description: If this affects launches, explain what should happen when the account is unknown.
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: Data and permissions
+      description: Would this need new host access or reveal anything in the UI?

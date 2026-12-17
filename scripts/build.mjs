@@ -25,6 +25,7 @@ const files = [
   'assets/providers/openai-dark.png',
   'assets/providers/openai-light.png',
   'assets/iam-cover.png',
+  'LICENSE',
   'THIRD_PARTY_NOTICES.md',
 ];
 

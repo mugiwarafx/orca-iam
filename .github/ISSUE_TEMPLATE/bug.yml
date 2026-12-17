@@ -1,0 +1,43 @@
+name: Bug report
+description: Report an unexpected result with fictional project and account data.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. For suspected data exposure or a policy bypass, follow the [security policy](https://github.com/mugiwarafx/orca-iam/security/policy).
+        Use fictional names and addresses such as `person@example.org`. Omit raw logs, paths, screenshots of real sessions, tokens and account IDs.
+  - type: input
+    id: environment
+    attributes:
+      label: Versions and installation
+      description: Include the IAM version, Orca version, operating system and installation method.
+      placeholder: IAM 0.3.0, Orca 1.4.312, macOS, GitHub install
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did this happen?
+      options:
+        - New agent CLI launch
+        - Native chat
+        - Resumed or restored session
+        - Agent list or account detection
+        - Project policy editor
+        - Installation or other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the provider, audit or enforce mode, and a minimal synthetic rule if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include the exact status label, such as “System profile differs”, if applicable.
+    validations:
+      required: true
