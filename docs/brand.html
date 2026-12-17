@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; object-src 'self' file:; frame-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>IAM · Brand preview</title>
+  <style>
+    :root { color-scheme: light dark; --page: #eeefec; --card: #fafbf8; --ink: #171a17; --muted: #646a62; --line: #cdd2c9; }
+    @media (prefers-color-scheme: dark) {
+      :root { --page: #121512; --card: #1b1f1a; --ink: #ecf0e9; --muted: #abb4a6; --line: #394236; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 ui-sans-serif, system-ui, sans-serif; }
+    main { max-width: 1104px; margin: auto; padding: 52px 28px 36px; }
+    header { display: flex; align-items: end; gap: 28px; justify-content: space-between; margin-bottom: 42px; }
+    .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+    h1 { font-size: clamp(38px, 8vw, 68px); line-height: 1; letter-spacing: -.065em; font-weight: 600; margin: 0 0 14px; }
+    p { margin: 0; max-width: 58ch; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex-shrink: 0; }
+    button, select { border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; padding: 9px 12px; cursor: pointer; }
+    :focus-visible { outline: 3px solid #788d58; outline-offset: 4px; }
+    section { margin-top: 34px; }
+    .section-title { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+    h2 { font-size: 16px; font-weight: 600; margin: 0; }
+    .section-title span { color: var(--muted); font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    figure { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+    .stage { min-height: 286px; display: grid; place-items: center; padding: 22px; }
+    object { display: block; width: 240px; height: 240px; max-width: 100%; }
+    .animation { width: 236px; height: 236px; object-fit: contain; }
+    .static { width: 176px; height: 176px; object-fit: contain; }
+    .surface-dark { background: #080a09; }
+    .surface-light { background: #fdfdfb; }
+    figcaption { padding: 15px 19px 17px; border-top: 1px solid var(--line); display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+    figcaption strong { font-weight: 550; }
+    a { color: inherit; text-underline-offset: 3px; }
+    figcaption a { color: var(--muted); font-size: 12px; }
+    footer { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 16px; }
+    .motion-note { font-size: 12px; margin-top: 12px; }
+    @media (max-width: 700px) { main { padding: 30px 18px; } header { align-items: start; flex-direction: column; gap: 22px; margin-bottom: 30px; } .grid { gap: 12px; } .stage { min-height: 220px; padding: 14px; } object { width: 190px; height: 190px; } .animation { width: 180px; height: 180px; } .static { width: 140px; height: 140px; } figcaption { flex-direction: column; gap: 3px; padding: 12px 14px; } }
+    @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .stage { min-height: 260px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="eyebrow">Identity and Access Management for Orca</p><h1>IAM, in motion.</h1><p>The original marks, side by side. A local preview for the README and plugin.</p></div>
+    <div class="controls">
+      <button id="motion" type="button" aria-pressed="false">Play animations</button>
+    </div>
+  </header>
+  <section aria-labelledby="interactive-title">
+    <div class="section-title"><h2 id="interactive-title">Interactive originals</h2><span>Hover or focus with Tab · system theme</span></div>
+    <div class="grid">
+      <figure><div class="stage"><object data="../assets/brand/iam-hover-agents.svg" type="image/svg+xml" aria-label="IAM agents mark, interactive SVG" tabindex="0"><a href="../assets/brand/iam-hover-agents.svg">Open the agents SVG</a></object></div><figcaption><strong>Agents</strong><a href="../assets/brand/iam-hover-agents.svg">Open standalone ↗</a></figcaption></figure>
+      <figure><div class="stage"><object data="../assets/brand/iam-hover-iris.svg" type="image/svg+xml" aria-label="IAM iris mark, interactive SVG" tabindex="0"><a href="../assets/brand/iam-hover-iris.svg">Open the iris SVG</a></object></div><figcaption><strong>Iris</strong><a href="../assets/brand/iam-hover-iris.svg">Open standalone ↗</a></figcaption></figure>
+    </div>
+  </section>
+  <section aria-labelledby="animation-title">
+    <div class="section-title"><h2 id="animation-title">Animated marks</h2><span>Original WebP files</span></div>
+    <div class="grid">
+      <figure><div class="stage"><img class="animation" data-animation="../assets/brand/iam-agents.webp" src="../assets/brand/iam-icona-blanc.png" alt="IAM agents animation, currently paused" width="236" height="236"></div><figcaption><strong>Agents sequence</strong><a href="../assets/brand/iam-agents.webp">Open original ↗</a></figcaption></figure>
+      <figure><div class="stage"><img class="animation" data-animation="../assets/brand/iam-iris.webp" src="../assets/brand/iam-icona-blanc.png" alt="IAM iris animation, currently paused" width="236" height="236"></div><figcaption><strong>Iris sequence</strong><a href="../assets/brand/iam-iris.webp">Open original ↗</a></figcaption></figure>
+    </div>
+    <p class="motion-note" id="motion-note">Animations follow your reduced-motion preference. Pause restores a static supplied mark.</p>
+  </section>
+  <section aria-labelledby="static-title">
+    <div class="section-title"><h2 id="static-title">Plugin marks</h2><span>Unchanged PNGs on their intended surfaces</span></div>
+    <div class="grid">
+      <figure><div class="stage surface-dark"><img class="static" src="../assets/brand/iam-icona-negre.png" alt="White IAM fin on a black tile" width="176" height="176"></div><figcaption><strong>Dark surface</strong><a href="../assets/brand/iam-icona-negre.png">iam-icona-negre.png ↗</a></figcaption></figure>
+      <figure><div class="stage surface-light"><img class="static" src="../assets/brand/iam-icona-blanc.png" alt="Black IAM fin on a white tile" width="176" height="176"></div><figcaption><strong>Light surface</strong><a href="../assets/brand/iam-icona-blanc.png">iam-icona-blanc.png ↗</a></figcaption></figure>
+    </div>
+  </section>
+  <footer><span>Local files only. Original artwork preserved.</span><a href="../README.md">Back to README</a></footer>
+</main>
+<script>
+  const button = document.querySelector('#motion');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  let playing = !reduced.matches;
+  function render() {
+    const poster = '../assets/brand/iam-icona-' + (dark.matches ? 'negre' : 'blanc') + '.png';
+    document.querySelectorAll('[data-animation]').forEach((image, index) => {
+      image.src = playing ? image.dataset.animation : poster;
+      image.alt = 'IAM ' + (index === 0 ? 'agents' : 'iris') + ' animation, ' + (playing ? 'playing' : 'paused');
+    });
+    button.textContent = playing ? 'Pause animations' : 'Play animations';
+    button.setAttribute('aria-pressed', String(playing));
+  }
+  button.addEventListener('click', () => { playing = !playing; render(); });
+  reduced.addEventListener('change', () => { playing = !reduced.matches; render(); });
+  dark.addEventListener('change', render);
+  render();
+</script>
+</body>
+</html>

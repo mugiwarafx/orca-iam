@@ -1,0 +1,114 @@
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { createWorker } from './worker'
+import type { AccountRoster } from './core/identity'
+
+const PROJECT = 'repo-fixture-project'
+const WORKSPACE = 'identity:fixture-workspace'
+const context = { workspaceId: WORKSPACE, branch: '', displayName: 'Example project', terminals: [] }
+const workspace = { id: WORKSPACE, kind: 'folder', name: 'Example project', project: 'Example project', projectId: PROJECT, path: '/fixture/project', branch: null, hostId: 'local' }
+const policy = { version: 1, mode: 'enforce', projects: [{ projectId: PROJECT, providers: [{ provider: 'claude', accounts: [{ email: 'allowed@example.invalid' }] }] }] }
+const roster: AccountRoster = { provider: 'claude', state: 'ready', byAccountId: { 'fixture-account': 'other@example.invalid' },
+  managedHomes: [], systemEmail: null, systemHome: null, reason: 'roster-ready' }
+
+async function start() {
+  let rosterReads = 0
+  let nativeReads = 0
+  const host = mockHost({ settings: { policy: JSON.stringify(policy) }, results: {
+    'workspace.readContext': context,
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'agents.list': { agents: [{ terminalId: 'fixture-terminal', title: 'Review project notes', agent: 'claude', state: 'working', stateStartedAt: 0, sessionId: 'fixture-session' }] },
+    'terminal.list': { terminals: [{ id: 'fixture-terminal', title: 'Review project notes' }], truncated: false }
+  } })
+  const worker = await mountWorker({ default: createWorker(async () => ({ state: 'unsupported', reason: 'unsupported-host' }), {
+    readNative: async (_targets, options) => {
+      nativeReads += 1
+      return { state: 'ok', rows: [{ workspaceId: WORKSPACE, rowId: 'fixture-tab', sessionId: 'fixture-native-session', provider: 'claude', title: 'Draft release notes',
+        account: options?.includeAccounts ? { kind: 'managed', accountId: 'fixture-account', evidence: 'launch-record', owner: 'live' }
+          : { kind: 'unknown', accountId: null, evidence: 'none', owner: 'unknown' } }], truncated: false }
+    },
+    readRoster: async () => { rosterReads += 1; return { state: 'ok', roster } },
+    readClaudeProfiles: async () => ({ state: 'ok', matches: [{ workspaceId: WORKSPACE, terminalId: 'fixture-terminal', sessionId: 'fixture-session', provider: 'claude', email: 'other@example.invalid', accountId: 'fixture-account', source: 'session-profile' }], partial: false })
+  }) }, { host })
+  return { worker, host, reads: () => ({ rosterReads, nativeReads }) }
+}
+
+test('baseline includes native titles without account queries; explicit detection marks observed violations', async () => {
+  const { worker, reads } = await start()
+  try {
+    assert.deepEqual(reads(), { nativeReads: 0, rosterReads: 0 })
+    const baseline = await worker.request('iam.agents.list', { detectAccounts: false }, { panel: 'status' })
+    assert.equal(baseline.snapshot.rows.length, 2)
+    assert.equal(baseline.snapshot.rows.some((row) => row.title === 'Draft release notes'), true)
+    assert.equal(baseline.snapshot.rows.every((row) => row.account.email === null), true)
+    assert.equal(reads().rosterReads, 0)
+    const detected = await worker.request('iam.agents.list', { detectAccounts: true, expectedProjectId: PROJECT }, { panel: 'status' })
+    assert.equal(detected.snapshot.rows.every((row) => row.account.email === 'other@example.invalid'), true)
+    assert.equal(Object.values(detected.observations).every((item) => item.outcome === 'violation'), true)
+    assert.equal(reads().rosterReads, 1)
+    const shared = JSON.stringify([worker.logs, worker.posts, await worker.request('iam.status'), await worker.command('iam.status')])
+    assert.equal(shared.includes('other@example.invalid'), false)
+    const before = reads()
+    await worker.hooks.fire('agent.launch.before', { agent: 'claude', workspaceId: WORKSPACE, workspaceKind: 'folder', command: 'claude', env: {} })
+    assert.deepEqual(reads(), before)
+    assert.deepEqual((await worker.request('iam.status')).latest, { effect: 'deny', reason: 'identity-unverified' })
+    assert.deepEqual(worker.refusals, [])
+  } finally { await worker.deactivate() }
+})
+
+test('cross-project expectations and arbitrary request inputs refuse before metadata or roster access', async () => {
+  const { worker, reads } = await start()
+  try {
+    assert.equal((await worker.request('iam.agents.list', { detectAccounts: true, expectedProjectId: 'another-project' }, { panel: 'status' })).error, 'stale')
+    assert.equal((await worker.request('iam.agents.list', { detectAccounts: true, projectId: PROJECT } as never, { panel: 'status' })).error, 'invalid-request')
+    assert.deepEqual(reads(), { nativeReads: 0, rosterReads: 0 })
+  } finally { await worker.deactivate() }
+})
+
+test('only status events in the observed project publish refresh signals', async () => {
+  const { worker, reads } = await start()
+  try {
+    await worker.request('iam.agents.list', { detectAccounts: false }, { panel: 'status' })
+    const before = worker.posts.filter(({ event }) => event === 'iam.agents.changed').length
+    await worker.emit('agent.status.changed', { workspaceId: 'unrelated', paneKey: 'fixture-pane', state: 'working', receivedAt: 1 })
+    assert.equal(worker.posts.filter(({ event }) => event === 'iam.agents.changed').length, before)
+    await worker.emit('agent.status.changed', { workspaceId: WORKSPACE, paneKey: 'fixture-pane', state: 'working', receivedAt: 1 })
+    assert.equal(worker.posts.filter(({ event }) => event === 'iam.agents.changed').length, before + 1)
+    assert.equal(reads().rosterReads, 0)
+  } finally { await worker.deactivate() }
+})
+
+test('project policy editor requires validation, preserves other rules and mode, and refuses stale saves', async () => {
+  const { worker, host } = await start()
+  const other = { projectId: 'other-fixture-project', providers: [{ provider: 'codex', accounts: [{ email: 'unrelated@example.invalid' }] }] }
+  host.respond('settings.get', { settings: { policy: JSON.stringify({ ...policy, projects: [...policy.projects, other] }) } })
+  try {
+    assert.equal((await worker.request('iam.policy.read', undefined, { panel: 'status' })).state, 'ready')
+    const opened = await worker.request('iam.policy.read', null as never, { panel: 'status' })
+    assert.equal(opened.state, 'ready')
+    assert.equal(JSON.stringify(opened).includes('unrelated@example.invalid'), false)
+    if (opened.state !== 'ready') return
+    const providersJson = '[{"provider":"codex","accounts":"any"}]'
+    assert.equal(host.callsOf('settings.set').length, 0)
+    const validation = await worker.request('iam.policy.validate', { version: opened.version, providersJson }, { panel: 'status' })
+    assert.equal(validation.state, 'valid')
+    assert.equal(host.callsOf('settings.set').length, 0)
+    if (validation.state !== 'valid') return
+    // A detected external update refuses instead of overwriting another project's rule.
+    host.respond('settings.get', { settings: { policy: JSON.stringify({ ...policy, projects: [...policy.projects, { ...other, providers: [] }] }) } })
+    assert.equal((await worker.request('iam.policy.save', { version: opened.version, providersJson, validationToken: validation.validationToken }, { panel: 'status' })).state, 'stale')
+    assert.equal(host.callsOf('settings.set').length, 0)
+    // Fresh read/validation then one explicit write, against the in-memory stand-in only.
+    host.respond('settings.get', { settings: { policy: JSON.stringify({ ...policy, projects: [...policy.projects, other] }) } })
+    const fresh = await worker.request('iam.policy.read', undefined, { panel: 'status' })
+    if (fresh.state !== 'ready') throw new Error('Expected scoped editor')
+    const valid = await worker.request('iam.policy.validate', { version: fresh.version, providersJson }, { panel: 'status' })
+    if (valid.state !== 'valid') throw new Error('Expected valid scoped draft')
+    assert.equal((await worker.request('iam.policy.save', { version: fresh.version, providersJson, validationToken: valid.validationToken }, { panel: 'status' })).state, 'saved')
+    const call = host.callsOf('settings.set')[0] as { key: string; value: string }
+    const saved = JSON.parse(call.value)
+    assert.equal(saved.mode, 'enforce')
+    assert.deepEqual(saved.projects.find((item: { projectId: string }) => item.projectId === other.projectId), other)
+    assert.deepEqual(saved.projects.find((item: { projectId: string }) => item.projectId === PROJECT).providers, [{ provider: 'codex', accounts: 'any' }])
+    assert.equal(host.callsOf('settings.set').length, 1)
+  } finally { await worker.deactivate() }
+})

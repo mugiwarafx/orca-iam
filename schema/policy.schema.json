@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/orca-iam/policy.schema.json",
+  "title": "Orca IAM policy",
+  "description": "Local project and provider rules. Empty projects means no rules. Unlisted known projects are unrestricted. Listed projects have closed provider lists. Empty provider or account lists deny. Audit reports would-deny. Enforce denies. Unknown project context refuses whenever rules exist.",
+  "$comment": "parsePolicy also checks unique project IDs, unique providers per project and unique selectors after email normalization. For JSON text use parsePolicyJson to reject duplicate member names and enforce its 10,000 UTF-16 code unit limit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "mode", "projects"],
+  "properties": {
+    "version": { "const": 1 },
+    "mode": { "enum": ["audit", "enforce"] },
+    "projects": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/project" }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[!-~]+(?![\\s\\S])",
+      "description": "Opaque case-sensitive ID containing ASCII graphic characters only. No whitespace, controls, expansion, wildcard matching, or path resolution. Project IDs are exact host IDs, never project names or directory paths."
+    },
+    "email": {
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?![\\s\\S])",
+      "description": "ASCII dot-atom email with a local part of at most 64 characters and DNS domain labels of at most 63 characters. At least two domain labels are required. The parser lowercases the entire address for matching. Quoted, Unicode, whitespace-padded and IP-literal forms are unsupported."
+    },
+    "account": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["accountId"],
+          "properties": { "accountId": { "$ref": "#/$defs/identifier" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["email"],
+          "properties": { "email": { "$ref": "#/$defs/email" } }
+        }
+      ]
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "accounts"],
+      "properties": {
+        "provider": { "$ref": "#/$defs/identifier" },
+        "accounts": {
+          "description": "any is provider-only permission and needs no account proof. An allowlist requires trusted launch-bound identity proof. An empty array always denies.",
+          "oneOf": [
+            { "const": "any" },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/account" }
+            }
+          ]
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectId", "providers"],
+      "properties": {
+        "projectId": { "$ref": "#/$defs/identifier" },
+        "providers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/provider" }
+        }
+      }
+    }
+  }
+}

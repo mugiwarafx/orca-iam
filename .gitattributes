@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# Preserve the supplied brand files byte-for-byte.
+assets/brand/* -text

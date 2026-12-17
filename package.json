@@ -1,0 +1,29 @@
+{
+  "name": "orca-iam",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Project agent inventory, account metadata and launch policies for Orca",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "types": "node scripts/orca.mjs types",
+    "typecheck": "tsc --noEmit -p .",
+    "validate": "node scripts/orca.mjs validate",
+    "build": "node scripts/build.mjs",
+    "inspect": "npm run build && node scripts/orca.mjs inspect artifact",
+    "validate:artifact": "node scripts/orca.mjs validate artifact",
+    "check:artifact": "node scripts/orca.mjs check artifact",
+    "check:plugin": "node scripts/orca.mjs check",
+    "test": "node --test --test-concurrency=1 src/core/*.qa.mjs tests/*.qa.mjs",
+    "test:plugin": "node scripts/orca.mjs test",
+    "policy:check": "node scripts/check-policy.mjs",
+    "check": "npm run types && npm run typecheck && npm run validate && npm run check:plugin && npm test && npm run test:plugin && npm run inspect && npm run validate:artifact && npm run check:artifact"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "ajv": "8.20.0",
+    "typescript": "5.9.3"
+  }
+}
