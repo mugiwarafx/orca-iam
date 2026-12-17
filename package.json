@@ -1,6 +1,6 @@
 {
   "name": "orca-iam",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "MIT",
   "private": true,
   "description": "Project agent inventory, account metadata and launch policies for Orca",

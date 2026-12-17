@@ -2,7 +2,8 @@
   "manifestVersion": 2,
   "id": "iam",
   "name": "Identity and Access Management for Orca",
-  "version": "0.3.0",
+  "version": "0.3.1",
+  "license": "MIT",
   "description": "See which accounts your agents use. Set provider and account rules per project for new CLI launches.",
   "icon": "assets/brand/iam-icona-negre.png",
   "cover": {

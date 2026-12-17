@@ -32,10 +32,10 @@ See which Claude and Codex profiles appear in your project's open conversations.
 
 ## Get started
 
-Use the Orca CLI to install [v0.3.0](https://github.com/mugiwarafx/orca-iam/releases/tag/v0.3.0). The plugin requires Orca 1.4.312 or newer. Local account detection has been tested with the standard macOS app on 1.4.312.
+Use the Orca CLI to install [v0.3.1](https://github.com/mugiwarafx/orca-iam/releases/tag/v0.3.1). The plugin requires Orca 1.4.312 or newer. Local account detection has been tested with the standard macOS app on 1.4.312.
 
 ```sh
-orca plugin install mugiwarafx/orca-iam@v0.3.0
+orca plugin install mugiwarafx/orca-iam@v0.3.1
 ```
 
 1. Review the publisher, source and access Orca displays. IAM runs as a **trusted worker** with your user account's machine access. It requests `workspace:read`, `agent:read` and `settings:own`. If you trust the code, run the approval command Orca prints.
@@ -115,17 +115,13 @@ Account values are hidden initially. Turn on **Show account selectors** to selec
 
 The check invokes only Orca's provider-specific `account list --agent … --json` command, through a fixed packaged executable, filtered environment and bounded read. IAM does not inspect provider credential files or invoke provider auth commands. Orca itself may read and normalize saved metadata while listing accounts. Read [the identity source and trust boundary](docs/identity-resolution.md) for exact limits and failure behavior.
 
-## Host integration and limits
+## What IAM checks
 
-The manifest's plugin ID is `iam` (the local key is `local.iam`). Orca reserves the `orca-` prefix for plugin IDs. It requests `workspace:read` for project context, `agent:read` for scoped agent lists and status events, and `settings:own` for its policy. The worker uses `agent.launch.before` with `onError: "deny"`. General status and events show fixed diagnostics and counts. Private panel requests can return project IDs, conversation titles and minimal account observations.
+- **Launches.** IAM checks new Orca-managed CLI launches. Native chats, resumed sessions and commands typed in a shell can bypass the hook.
+- **Accounts.** Profile labels help you spot unexpected accounts. IAM cannot verify the login before launch, switch accounts or stop a running agent.
+- **Privacy.** IAM reads local metadata without opening credential files or transcripts. Orca stores any emails in your rules as ordinary plugin settings.
 
-The adapter first joins the hook workspace ID to an exact `workspace.list` ID. Orca 1.4.312 often sends a raw `<repoId>::<worktreePath>` in the hook while listing that workspace under `identity:…`. For a typed worktree event only, the adapter may use the opaque `repoId` prefix after checking complete public project/workspace lists, a unique Git project and consistent known host ownership. It never compares or interprets the path suffix. Ambiguous, missing, truncated or unsupported mappings stay unknown. See [the integration and test matrix](docs/integration.md).
-
-This is a policy guard for the declared hook surface, with a conservative refusal when it cannot verify scope. It is not a host admission boundary. Account detection reads only scoped Orca metadata and bounded Claude session metadata. It checks session PID liveness with signal 0. It does not read provider credentials, auth/config files or transcripts, inspect process arguments or environments, run `claude auth status`, select accounts, rewrite launches or manage sessions. The child CLI receives only approved host routing values and fixed safety settings. Provider names in the launch guard come from the hook's agent ID. The pure evaluator accepts an identity argument for future trusted adapters and synthetic tests. Passing an email to that function does not prove a real account.
-
-This version does not implement native chat/turn enforcement, policy revocation of running sessions, restore/resume checks, account routing or switching, inherited project-group rules, command-wrapper detection, cross-host account attestation or a protected policy store. Orca settings remain editable by the user and trusted same-user code. A disabled, unloaded or bypassed plugin cannot enforce anything. Runtime hook timeouts and errors use the manifest's deny behavior, within Orca's documented hook dispatch coverage.
-
-The configuration itself can contain personal account selectors. Orca stores it as an ordinary plugin setting. General feedback excludes selectors, commands, environment values, names and paths. The explicit private selection check keeps only a minimal in-memory observation, hidden until revealed. Tests use synthetic canaries and example-domain emails. Read [design and source attribution](docs/design.md) for related work, deliberate exclusions and future host requirements.
+See [launch coverage](docs/integration.md#launch-scope), [account sources](docs/identity-resolution.md) and [design decisions](docs/design.md).
 
 ## Contributing
 

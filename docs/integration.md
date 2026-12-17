@@ -25,6 +25,12 @@ Orca executes trusted workers with the user's machine access. Capabilities const
 
 The local metadata adapters read scoped native tab metadata and, after Detect, bounded Claude session metadata and provider account summaries. They do not read credentials or transcripts, use provider auth commands, start agents or change account selections. Orca may perform metadata reads and bookkeeping while answering its provider list command. The policy, observation and inventory cores remain free of I/O. See the [source boundaries](identity-resolution.md).
 
+## Plugin identity and data
+
+Orca derives the publisher from the installation source. This plugin's manifest ID is `iam`. Installing from the GitHub repository gives it the key `mugiwarafx.iam`. A local development folder uses `local.iam`. Avoid enabling both copies together. Check the policy in the copy you use.
+
+General status events report counts and fixed diagnostics. Private panel requests can return project IDs, conversation titles and account observations. The [metadata readers](identity-resolution.md) keep account observations separate from the identity argument used in synthetic policy tests. Orca stores the policy in an ordinary editable plugin setting.
+
 ## Exact project mapping
 
 The hook's workspace is always the source of launch scope. The panel reads focus for its own inventory, project ID and editor requests. Those snapshots are not used by the hook. The normal launch lookup requires a complete `workspace.list` result with unique row IDs and one exact matching row ID with a compatible kind and a nonempty `projectId`.
