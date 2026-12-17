@@ -104,8 +104,10 @@ function query(scope: ReadonlyMap<string, NativeWorkspaceTarget>, includeAccount
     columns.push(`${tokenValid('$.acquiredAccount.spawnToken')} AS acquiredTokenValid`)
     columns.push(`${tokenValid('$.acquiredAccount.generation')} AS acquiredGenerationValid`)
     columns.push("(json_type(j,'$.acquiredAccount.context')='null' OR (json_type(j,'$.acquiredAccount.context')='text' AND length(CAST(json_extract(j,'$.acquiredAccount.context') AS BLOB)) BETWEEN 1 AND 512)) AS acquiredContextValid")
-    columns.push("(json_type(j,'$.acquiredAccount.scope')='text' AND hex(CAST(json_extract(j,'$.acquiredAccount.scope') AS BLOB))=hex(CAST('local'||char(0)||char(0)||json_extract(j,'$.location.workspaceId') AS BLOB))) AS acquiredScopeMatches")
-    columns.push("(CAST(json_extract(j,'$.acquiredAccount.spawnToken') AS BLOB)=CAST(json_extract(j,'$.lease.ownerProcess.spawnToken') AS BLOB)) AS tokensMatch")
+    // SQLite 3.43 truncates json_extract() strings at an embedded NUL. Keep the
+    // two scope separators and any token suffixes encoded for exact comparisons.
+    columns.push("((j -> '$.acquiredAccount.scope')=json_quote('local'||char(0)||char(0)||json_extract(j,'$.location.workspaceId'))) AS acquiredScopeMatches")
+    columns.push("((j -> '$.acquiredAccount.spawnToken')=(j -> '$.lease.ownerProcess.spawnToken')) AS tokensMatch")
     columns.push("json_type(j,'$.acquiredAccount') IS NOT NULL AS acquiredPresent")
     columns.push(`${shape('$.acquiredAccount', ['version', 'hostId', 'sessionId', 'scope', 'context', 'fence', 'observedThroughFence', 'generation', 'spawnToken', 'recipe'])} AS acquiredShape`)
     columns.push(`CASE json_extract(j,'$.acquiredAccount.recipe.route')
@@ -122,6 +124,7 @@ function query(scope: ReadonlyMap<string, NativeWorkspaceTarget>, includeAccount
   WHERE (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('agent_session_tabs','agent_session_records'))=2
     AND json_extract(j,'$.location.executionHostId')='local'
     AND json_type(j,'$.location.wslDistro')='null'
+    AND (j -> '$.location.workspaceId')=json_quote(json_extract(j,'$.location.workspaceId'))
     AND json_extract(j,'$.location.workspaceId') IN (${[...scope.keys()].map(sqlText).join(',')})
     AND NOT EXISTS (SELECT 1 FROM json_tree(j) WHERE key IS NOT NULL GROUP BY parent,key HAVING count(*)>1)
   ORDER BY t.position,t.tab_id LIMIT ${MAX_ROWS + 1};`

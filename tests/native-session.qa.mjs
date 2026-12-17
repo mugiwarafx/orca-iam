@@ -79,17 +79,21 @@ test('native acquired receipts match their session, scope and live lease or reta
     saved.lease.ownerProcess = null;
     saved.acquiredAccount.observedThroughFence = 7;
     input.add(saved);
-    for (const [name, mutate] of [
+    const mismatches = [
       ['session', (r) => { r.acquiredAccount.sessionId = 'other'; }],
       ['scope', (r) => { r.acquiredAccount.scope = 'other'; }],
+      ['other-workspace', (r) => { r.acquiredAccount.scope += '-other'; }],
+      ['scope-suffix', (r) => { r.acquiredAccount.scope += '\0other'; }],
       ['host', (r) => { r.acquiredAccount.hostId = 'ssh:other'; }],
       ['fence', (r) => { r.acquiredAccount.observedThroughFence = 3; }],
       ['token', (r) => { r.acquiredAccount.spawnToken = 'other'; }],
+      ['token-suffix', (r) => { r.acquiredAccount.spawnToken += '\0other'; }],
       ['extra', (r) => { r.acquiredAccount.extra = marker; }],
       ['recipe', (r) => { r.acquiredAccount.recipe.extra = marker; }],
       ['unreconciled', (r) => { r.lease.unreconciled = true; }],
       ['managed-id', (r) => { r.acquiredAccount.recipe.accountId = '../untrusted'; }],
-    ]) {
+    ];
+    for (const [name, mutate] of mismatches) {
       const row = input.record(name); mutate(row); input.add(row);
     }
     const result = await read(input, { includeAccounts: true });
@@ -97,7 +101,7 @@ test('native acquired receipts match their session, scope and live lease or reta
     const rows = new Map(result.rows.map((row) => [row.sessionId, row]));
     assert.deepEqual(rows.get('live').account, { kind: 'managed', accountId: 'managed-native-a', evidence: 'acquired-receipt', owner: 'live' });
     assert.deepEqual(rows.get('saved').account, { kind: 'managed', accountId: 'managed-native-a', evidence: 'acquired-receipt', owner: 'saved' });
-    for (const [name, row] of rows) if (!['live', 'saved'].includes(name)) assert.equal(row.account.kind, 'unknown', name);
+    for (const [name] of mismatches) assert.equal(rows.get(name)?.account.kind, 'unknown', name);
     assert(!JSON.stringify(result).includes(marker));
   } finally { rmSync(input.root, { recursive: true, force: true }); }
 });
@@ -136,6 +140,7 @@ test('registered folder projects retain their raw worktree scope and safe SQL qu
     const remote = input.record('remote'); remote.location.executionHostId = 'ssh:fixture'; input.add(remote);
     const wsl = input.record('wsl'); wsl.location.wslDistro = 'Fixture'; input.add(wsl);
     const unrelated = input.record('unrelated'); unrelated.location.workspaceId = 'another::/synthetic'; input.add(unrelated);
+    const suffix = input.record('suffix'); suffix.location.workspaceId += '\0other'; input.add(suffix);
     const result = await read(input, { includeAccounts: true });
     assert.equal(result.state, 'ok');
     assert.equal(result.rows.length, 1);
