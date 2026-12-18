@@ -1,3 +1,4 @@
+import { knownProvider, providerOf } from "./providers.ts";
 import { normalizeIdentityEmail, type AccountRoster } from "./identity.ts";
 import type { Policy } from "./policy.ts";
 
@@ -68,13 +69,6 @@ export type OpenAgentInput = Readonly<{
 export const OPEN_AGENT_WORKSPACE_LIMIT = 32;
 export const OPEN_AGENT_ROW_LIMIT = 500;
 
-const PROVIDERS: Readonly<Record<string, readonly [string, string]>> = Object.freeze({
-  claude: ["claude", "Claude"], "claude-agent-teams": ["claude", "Claude"], codex: ["codex", "Codex"],
-  gemini: ["gemini", "Gemini"], antigravity: ["antigravity", "Antigravity"],
-  opencode: ["opencode", "OpenCode"], opencode2: ["opencode", "OpenCode"],
-  droid: ["droid", "Droid"], copilot: ["copilot", "Copilot"], amp: ["amp", "Amp"],
-  aider: ["aider", "Aider"], "cursor-agent": ["cursor", "Cursor"],
-});
 const UNSAFE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -109,9 +103,6 @@ function label(value: unknown, excluded: readonly (string | null)[] = []): strin
   if (typeof value !== "string" || value.length > 512 || UNSAFE_TEXT.test(value)) return null;
   const text = value.replace(/\s+/g, " ").trim();
   return text && !UUID.test(text) && !excluded.includes(text) ? text : null;
-}
-function providerOf(value: unknown): readonly [string, string] {
-  return typeof value === "string" && Object.hasOwn(PROVIDERS, value) ? [value, PROVIDERS[value]![1]] : ["unknown", "AI agent"];
 }
 function noAccount(provider: string): OpenAgentRow["account"] {
   return Object.freeze({ state: provider === "claude" || provider === "claude-agent-teams" || provider === "codex" ? "unavailable" : "unsupported", email: null, evidence: null });
@@ -323,7 +314,7 @@ export function compareAgentObservation(policy: Policy, input: Readonly<{
   const project = policy.projects.find((row) => row.projectId === projectId);
   if (!project) return { outcome: "unrestricted", reason: "project-unrestricted" };
   if (!project.providers.length) return { outcome: "violation", reason: "provider-denied" };
-  if (provider === "unknown" || !Object.hasOwn(PROVIDERS, provider)) return { outcome: "unknown", reason: "provider-unknown" };
+  if (provider === "unknown" || !knownProvider(provider)) return { outcome: "unknown", reason: "provider-unknown" };
   const rule = project.providers.find((row) => row.provider === provider);
   if (!rule) return { outcome: "violation", reason: "provider-denied" };
   if (rule.accounts === "any") return { outcome: "unrestricted", reason: "account-unrestricted" };

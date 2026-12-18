@@ -1,5 +1,5 @@
 import { defineCheck } from 'orca/testing'
-import { emptyAgents, nineAgents } from './panel.fixtures.ts'
+import { emptyAgents, nineAgents, mixedProviders } from './panel.fixtures.ts'
 
 const auditPolicy = JSON.stringify({ version: 1, mode: 'audit', projects: [] })
 const enforcePolicy = JSON.stringify({
@@ -16,6 +16,8 @@ export default defineCheck({
   auditLight: { theme: 'light', settings: { policy: auditPolicy }, requests: { 'iam.agents.list': emptyAgents } },
   enforce: { settings: { policy: enforcePolicy }, requests: { 'iam.agents.list': emptyAgents } },
   invalid: { settings: { policy: 'invalid-fixture-policy' }, requests: { 'iam.agents.list': emptyAgents } },
+  'project-icons-dark': { theme: 'dark', settings: { policy: auditPolicy, autoDetectAccounts: true }, requests: { 'iam.agents.list': mixedProviders() } },
+  'project-icons-light': { theme: 'light', settings: { policy: auditPolicy, autoDetectAccounts: true }, requests: { 'iam.agents.list': mixedProviders() } },
   'project-dark': { theme: 'dark', settings: { policy: auditPolicy }, requests: { 'iam.agents.list': nineAgents() } },
   'project-light': { theme: 'light', settings: { policy: auditPolicy }, requests: { 'iam.agents.list': nineAgents() } },
   'system-profile-warning': { theme: 'dark', settings: { policy: auditPolicy }, requests: { 'iam.agents.list': systemProfileWarning } }

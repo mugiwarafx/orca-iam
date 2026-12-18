@@ -29,3 +29,22 @@ export const nineAgents = (): AgentInventory => {
     ]))
   }
 }
+
+export const mixedProviders = (): AgentInventory => {
+  const inventory = nineAgents()
+  const providers = [
+    ['codex', 'Codex'], ['claude', 'Claude'], ['antigravity', 'Antigravity'],
+    ['gemini', 'Gemini'], ['cursor', 'Cursor'], ['opencode', 'OpenCode'],
+    ['copilot', 'GitHub Copilot'], ['amp', 'Amp'], ['droid', 'Droid']
+  ] as const
+  inventory.snapshot = { ...inventory.snapshot, rows: inventory.snapshot.rows.map((row, i) => {
+    const [provider, providerLabel] = providers[i]!
+    return { ...row, provider, providerLabel, surface: i === 0 ? 'native' : 'terminal',
+      account: i < 2 ? { state: 'detected', evidence: i ? 'session-profile' : 'last-launch', email: 'alex@example.com' }
+        : { state: 'unsupported', evidence: null, email: null },
+      details: { ...row.details, accountId: i < 2 ? 'fixture-account' : null } }
+  }) }
+  inventory.observations = Object.fromEntries(inventory.snapshot.rows.map(row =>
+    [row.key, { outcome: 'unrestricted', reason: 'no-rules' } as const]))
+  return inventory
+}

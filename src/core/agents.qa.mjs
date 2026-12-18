@@ -146,3 +146,13 @@ test("policy red marks describe only well-identified observations and distinguis
   assert.equal(check([{ accountId: "wrong-account" }], observed("wrong@example.org", "system-profile-now"), "wrong-account").reason, "input-invalid");
   assert.equal(check([{ email: "engineer@example.org" }], { ...observed("wrong@example.org"), extra: "canary" }).reason, "input-invalid");
 });
+
+test("agent branding keeps exact provider IDs and does not infer accounts from their logos", () => {
+  const fixture = input()
+  const providers = ["antigravity", "gemini", "cursor", "cursor-agent", "opencode2", "copilot", "qoder-cn", "dsb", "untrusted/../claude"]
+  fixture.batches = [batch("alpha", providers.map((kind, i) => agent("sample-" + i, { agent: kind })))]
+  const rows = projectOpenAgents(fixture).rows
+  assert.deepEqual(rows.map(row => row.provider).sort(), [...providers.slice(0, -1), "unknown"].sort())
+  assert.ok(rows.every(row => row.account.state === "unsupported" && row.account.email === null))
+  assert.equal(rows.find(row => row.provider === "antigravity")?.providerLabel, "Antigravity")
+})

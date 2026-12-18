@@ -2,13 +2,13 @@
   "manifestVersion": 2,
   "id": "iam",
   "name": "Identity and Access Management for Orca",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "license": "MIT",
   "description": "See which accounts your agents use. Set provider and account rules per project for new CLI launches.",
   "icon": "assets/brand/iam-icona-negre.png",
   "cover": {
     "path": "assets/iam-cover.png",
-    "alt": "White fingerprint fin in a black tile and IAM wordmark on an off-white background"
+    "alt": "IAM flags a Claude profile outside the project rules in red and a different current Codex profile in amber."
   },
   "engines": {
     "orca": ">=1.4.312"
@@ -62,6 +62,13 @@
       }
     ],
     "settings": [
+      {
+        "key": "autoDetectAccounts",
+        "title": "Auto-detect accounts in local projects",
+        "description": "Show supported profile emails in every local project while the IAM panel is visible. Does not change launch policy.",
+        "type": "boolean",
+        "default": false
+      },
       {
         "key": "policy",
         "title": "Policy JSON",

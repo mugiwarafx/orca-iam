@@ -1,8 +1,12 @@
 # Third-party notices
 
-The provider PNGs in `assets/providers/` are static 64 × 64 transparent rasterizations of Orca's `ClaudeIcon` and `OpenAIIcon` components. The vector paths are unchanged. Claude retains its upstream orange (`#D97757`). OpenAI uses a light glyph for dark backgrounds and a dark glyph for light backgrounds.
+## Orca agent icons and display names
 
-Source: [provider-icons.tsx](https://github.com/stablyai/orca/blob/5f8f45dfdefc76b3ee165eac29b1ff744afe6b5a/src/renderer/src/components/status-bar/accounts/provider-icons.tsx), commit `5f8f45dfdefc76b3ee165eac29b1ff744afe6b5a`. The following upstream [MIT license](https://github.com/stablyai/orca/blob/5f8f45dfdefc76b3ee165eac29b1ff744afe6b5a/LICENSE) applies to this reproduced code.
+The local provider art in `assets/providers/` uses the [bundled PNGs](https://github.com/stablyai/orca/tree/v1.4.312/src/shared/agent-icons) and static 64 × 64 renders of Orca’s [agent glyphs](https://github.com/stablyai/orca/blob/v1.4.312/src/renderer/src/components/agent/icons/agent-icon-glyphs.tsx) and [Droid component](https://github.com/stablyai/orca/blob/v1.4.312/src/renderer/src/components/status-bar/accounts/provider-icons.tsx). Agent labels follow [Orca’s catalog](https://github.com/stablyai/orca/blob/v1.4.312/src/shared/agent-launch/catalog/tui-agent-display-names.ts). These files use Orca v1.4.312, commit `9e391d93703592dabfb638e4a057bd48c2c52d3e`.
+
+The original Claude and OpenAI PNGs are 64 × 64 renders of [ClaudeIcon and OpenAIIcon](https://github.com/stablyai/orca/blob/5f8f45dfdefc76b3ee165eac29b1ff744afe6b5a/src/renderer/src/components/status-bar/accounts/provider-icons.tsx). Monochrome icons have separate light and dark variants.
+
+Provider names and marks identify their respective products. The following [Orca MIT license](https://github.com/stablyai/orca/blob/v1.4.312/LICENSE) applies to the reproduced Orca code.
 
 ```text
 MIT License

@@ -59,7 +59,7 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
     try { orca.panels.post('iam.selection.invalidated', {}) } catch { /* No open panel. */ }
   }
 
-  function invalidateInventory(scope: 'workspace' | 'policy' = 'workspace'): void {
+  function invalidateInventory(scope: 'workspace' | 'policy' | 'preference' = 'workspace'): void {
     inventoryRevision += 1
     activeInventory?.abort()
     activeInventory = null
@@ -306,6 +306,13 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
     }
   })
 
+  orca.panels.handle('iam.auto-detect.set', async (enabled, caller) => {
+    if (typeof enabled !== 'boolean' || caller.signal.aborted
+      || caller.panel.surface !== 'panel' || caller.panel.contributionId !== 'status') return { saved: false }
+    await orca.settings.set('autoDetectAccounts', enabled)
+    return { saved: true }
+  })
+
   orca.panels.handle('iam.agents.list', async (input, caller): Promise<AgentInventory> => {
     const empty = (error: AgentInventory['error']): AgentInventory => ({
       snapshot: projectOpenAgents({ context: null, workspaces: null, batches: [] }),
@@ -443,7 +450,13 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
     }
   })
 
-  orca.events.on('workspace.changed', () => {
+  let lastWorkspace: string | undefined
+  orca.events.on('workspace.changed', ({ context }) => {
+    // Orca also emits this for opening, closing and renaming terminals.
+    // A title change must not cancel an in-flight scan or reset the editor.
+    const workspaceId = context?.workspaceId
+    if (workspaceId && workspaceId === lastWorkspace) return
+    lastWorkspace = workspaceId
     focusRevision += 1
     invalidateEditor()
     invalidateSelection()
@@ -452,6 +465,7 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
   orca.events.on('agent.status.changed', (event) => signalAgentChange(event.workspaceListId ?? event.workspaceId))
 
   orca.settings.onDidChange(({ key }) => {
+    if (key === 'autoDetectAccounts') invalidateInventory('preference')
     if (key === 'policy') {
       policyRevision += 1
       invalidateEditor()

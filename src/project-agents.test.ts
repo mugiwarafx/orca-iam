@@ -112,3 +112,35 @@ test('project policy editor requires validation, preserves other rules and mode,
     assert.equal(host.callsOf('settings.set').length, 1)
   } finally { await worker.deactivate() }
 })
+
+test('renaming a terminal in the same workspace does not invalidate project scope', async () => {
+  const { worker, reads } = await start()
+  try {
+    await worker.emit('workspace.changed', { context })
+    await worker.request('iam.agents.list', { detectAccounts: false }, { panel: 'status' })
+    const count = () => worker.posts.filter(({ event }) => event === 'iam.agents.invalidated').length
+    const before = count()
+    await worker.emit('workspace.changed', { context: { ...context, terminals: [{ id: 'fixture-terminal', title: 'New title' }] } })
+    assert.equal(count(), before)
+    await worker.emit('agent.status.changed', { workspaceId: WORKSPACE, paneKey: 'fixture-pane', state: 'done', receivedAt: 2 })
+    assert.ok(worker.posts.some(({ event }) => event === 'iam.agents.changed'))
+    await worker.emit('workspace.changed', { context: { ...context, workspaceId: 'other-workspace' } })
+    assert.equal(count(), before + 1)
+    assert.equal(reads().rosterReads, 0)
+  } finally { await worker.deactivate() }
+})
+
+test('auto-detect stores only a boolean setting and never starts an account read in the worker', async () => {
+  const { worker, host, reads } = await start()
+  try {
+    const before = reads()
+    assert.deepEqual(await worker.request('iam.auto-detect.set', 'true' as never, { panel: 'status' }), { saved: false })
+    assert.deepEqual(await worker.request('iam.auto-detect.set', true, { panel: 'other' }), { saved: false })
+    assert.equal(host.callsOf('settings.set').length, 0)
+    for (const flag of [true, false]) {
+      assert.deepEqual(await worker.request('iam.auto-detect.set', flag, { panel: 'status' }), { saved: true })
+      assert.deepEqual(host.callsOf('settings.set').at(-1), { key: 'autoDetectAccounts', value: flag })
+    }
+    assert.deepEqual(reads(), before)
+  } finally { await worker.deactivate() }
+})

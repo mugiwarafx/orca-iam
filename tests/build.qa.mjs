@@ -1,3 +1,4 @@
+import { providerAssets } from '../src/core/providers.ts';
 import assert from 'node:assert/strict';
 import {
   existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
@@ -11,10 +12,10 @@ const files = [
   'orca-plugin.json', 'src/worker.ts', 'src/panel.tsx', 'src/protocol.ts',
   'src/policy-editor-worker.ts', 'src/policy-editor.tsx',
   'src/core/policy.ts', 'src/core/identity.ts', 'src/host/orca-account-cli.ts',
-  'src/core/agents.ts', 'src/core/policy-editor.ts',
+  'src/core/agents.ts', 'src/core/providers.ts', 'src/core/policy-editor.ts',
   'src/host/native-session-metadata.ts', 'src/host/claude-sessions.ts',
   'assets/brand/iam-icona-negre.png', 'assets/brand/iam-icona-blanc.png',
-  'assets/providers/claude.png', 'assets/providers/openai-dark.png', 'assets/providers/openai-light.png',
+  ...providerAssets,
   'assets/iam-cover.png', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
 ];
 const buildScript = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');

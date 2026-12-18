@@ -52,7 +52,8 @@ test('supplied animation files are animated WebP and packaged PNGs have the expe
   for (const [path, width, height] of [
     ['assets/brand/iam-icona-negre.png', 512, 512], ['assets/brand/iam-icona-blanc.png', 512, 512],
     ['assets/providers/claude.png', 64, 64], ['assets/providers/openai-dark.png', 64, 64],
-    ['assets/providers/openai-light.png', 64, 64], ['assets/iam-cover.png', 1600, 1000],
+    ['assets/providers/openai-light.png', 64, 64], ['assets/iam-cover.png', 3840, 2400],
+    ['docs/iam-demo-dark.png', 674, 1840], ['docs/iam-demo-light.png', 674, 1840],
   ]) {
     const png = read(path);
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
@@ -78,4 +79,17 @@ test('offline gallery and cover use local assets, accessible embeds and controll
   const manifest = JSON.parse(read('orca-plugin.json'));
   assert.equal(manifest.icon, 'assets/brand/iam-icona-negre.png');
   assert.equal(manifest.cover.path, 'assets/iam-cover.png');
+});
+
+test('every catalog icon is a bounded packaged PNG and untrusted provider strings cannot select a file', async () => {
+  const { providerAssets, providerIconPath } = await import('../src/core/providers.ts');
+  for (const provider of ['__proto__', 'toString', 'constructor', 'unknown', 'file:///tmp', '../claude', 'https://example.invalid']) {
+    assert.equal(providerIconPath(provider, 'dark'), null);
+  }
+  for (const asset of providerAssets) {
+    assert.match(asset, /^assets\/providers\/[a-z0-9-]+\.png$/);
+    const png = read(asset);
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', asset);
+    assert.ok(png.length < 64 * 1024 && png.readUInt32BE(16) <= 512 && png.readUInt32BE(20) <= 512, asset);
+  }
 });

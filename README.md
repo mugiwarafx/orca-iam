@@ -21,6 +21,7 @@
 </p>
 
 <p align="center">
+  <a href="https://orca.dev/plugins/mugiwarafx/orca-iam">Open in Orca</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="docs/policy.md">Policy guide</a> ·
   <a href="docs/identity-resolution.md">How detection works</a> ·
@@ -28,18 +29,20 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-See which Claude and Codex profiles appear in your project's open conversations. Set provider and account rules for each project, then spot unexpected profiles without switching between tabs.
+See Claude and Codex profiles next to open conversations and set rules for each project.
+
+[![IAM demo with sample accounts. Red marks a Claude profile outside the project rules. Amber means the current Codex profile differs and the original account is unknown.](assets/iam-cover.png)](https://orca.dev/plugins/mugiwarafx/orca-iam)
 
 ## Get started
 
-Use the Orca CLI to install [v0.3.1](https://github.com/mugiwarafx/orca-iam/releases/tag/v0.3.1). The plugin requires Orca 1.4.312 or newer. Local account detection has been tested with the standard macOS app on 1.4.312.
+Install IAM from the [Orca community catalog](https://orca.dev/plugins/mugiwarafx/orca-iam) or use the CLI to install the [latest GitHub release](https://github.com/mugiwarafx/orca-iam/releases/latest). The plugin requires Orca 1.4.312 or newer. Local account detection has been tested with the standard macOS app on 1.4.312.
 
 ```sh
-orca plugin install mugiwarafx/orca-iam@v0.3.1
+orca plugin install mugiwarafx/orca-iam
 ```
 
 1. Review the publisher, source and access Orca displays. IAM runs as a **trusted worker** with your user account's machine access. It requests `workspace:read`, `agent:read` and `settings:own`. If you trust the code, run the approval command Orca prints.
-2. Open a local project and select **IAM** in the right sidebar. Press **Detect accounts** to check profiles while the panel is visible.
+2. Open a local project and select **IAM** in the right sidebar. Choose **Detect accounts** for one project or turn on **Auto-detect accounts** for all local projects.
 3. Choose **Set up policies** to [configure this project](#set-up-policies). IAM starts in **audit** mode with no project rules.
 
 > [!IMPORTANT]
@@ -48,18 +51,28 @@ orca plugin install mugiwarafx/orca-iam@v0.3.1
 > The hook covers new Orca-managed CLI launches only. Native chats, resumes, restores, existing sessions and manual shell launches are outside its scope. Invalid settings or failed host lookups can block covered launches in either mode.
 
 <details>
-  <summary>Preview the IAM panel with sample conversations and accounts</summary>
+  <summary>Preview automatic detection across nine example agents</summary>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/iam-demo-dark.png">
-    <img src="docs/iam-demo-light.png" width="340" alt="Nine example agents in audit mode. One Claude profile breaks a project rule and the current Codex system profile differs.">
+    <img src="docs/iam-demo-light.png" width="337" alt="IAM with automatic detection on. Codex and Claude show sample emails. Seven other agents show provider icons and say that account detection is unavailable.">
   </picture>
 </details>
+
+## Update IAM
+
+Click the version under **IAM** for update instructions. For a catalog install, open **Plugins → Updates** or choose **Update plugins automatically** in the Plugins menu. For a GitHub release install, run `orca plugin update mugiwarafx.iam` and review any access changes. Development folders reload when their local files change.
 
 ## See project agents
 
 Focus a local workspace and open **IAM**. The list includes readable terminal agents and native chat tabs across that project's workspaces. Real tab or conversation titles lead each row, split panes stay separate, and UUIDs sit under **Agent details**. Rows in the current workspace are highlighted. Orca 1.4.312 does not expose an exact active-tab marker to plugins.
 
-Press **Detect accounts** to start scoped account detection while the panel is visible. **Recheck accounts** refreshes it, and **Stop detection** clears the account observations. Each email carries its source label:
+The panel refreshes about every five seconds while visible. Terminal changes and agent status events can trigger an earlier refresh. Slow reads finish before the next automatic refresh starts.
+
+Turn on **Auto-detect accounts** to check supported profiles whenever you open IAM in any local project. The switch is off by default. Hiding IAM clears the displayed profiles and stops checks. Returning to the panel starts a fresh check for the focused local project.
+
+For a one-project check, leave the switch off and press **Detect accounts**. **Recheck accounts** refreshes the results and **Stop detection** clears them. Hiding the panel or switching projects ends manual detection.
+
+The panel uses bundled Orca icons for known agents, including Antigravity, Gemini, Cursor and Copilot. A logo identifies the provider. Profile detection covers supported Claude and Codex sessions only. Each email carries its source label:
 
 | Label | What it describes |
 | --- | --- |
@@ -157,7 +170,7 @@ The command wrapper honors `ORCA_CLI_COMMAND`, then `ORCA_DEV_REPO_ROOT` (`orca-
 | `npm run check:artifact` | Render-check `dist/iam/` after building it. |
 | `npm run policy:check -- <file.json>` | Validate a policy with the schema and parser, including the setting's size limit. |
 
-`dist/iam/` contains the manifest, runtime TypeScript/TSX, two brand PNGs, three provider PNGs, catalog cover, license and third-party notices. Tests, scenarios, generated types, animation/SVG originals, guides and development dependencies stay in the source tree. Build refuses symlink sources and output ancestors. Direct `orca plugin inspect .` treats the whole development tree as install content, which includes dependency symlinks after `npm ci`. Use `npm run inspect` for the clean payload. Packaging remains local and does not enable the plugin.
+`dist/iam/` contains the manifest, runtime TypeScript/TSX, two brand PNGs, provider icons, catalog cover, license and third-party notices. Tests, scenarios, generated types, animation/SVG originals, guides and development dependencies stay in the source tree. Build refuses symlink sources and output ancestors. Direct `orca plugin inspect .` treats the whole development tree as install content, which includes dependency symlinks after `npm ci`. Use `npm run inspect` for the clean payload. Packaging remains local and does not enable the plugin.
 
 ## Brand assets
 
