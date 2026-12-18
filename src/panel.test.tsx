@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { mock } from 'node:test'
 import { afterEach, assert, hostError, mockHost as mockHostBase, mount as mountBase, test, type TestPanel, type MockHostOptions, type MountOptions } from 'orca/testing'
 import type { IamStatus, SelectionCheck } from './protocol'
 import * as panelModule from './panel'
@@ -305,4 +307,271 @@ test('scoped setup validates before an explicit save and never auto-saves edits'
   assert.equal(panel.find({ label: 'Project providers JSON' }), null)
   assert.deepEqual(panel.errors, [])
   assert.deepEqual(panel.refusals, [])
+})
+
+const advance = async (ms: number) => {
+  mock.timers.tick(ms)
+  await panel!.settled()
+}
+
+test('visible polling catches silent title changes, checks only opted-in accounts and stops on hide', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    const calls: Array<{ detectAccounts: boolean; expectedProjectId?: string }> = []
+    const source = nineAgents()
+    panel = await mountBase(panelModule, { host: mockHost({ requests: {
+      'iam.status': audit,
+      'iam.agents.list': (input) => {
+        calls.push(input)
+        return { ...source, snapshot: { ...source.snapshot, rows: source.snapshot.rows.map((row, i) => ({
+          ...row, title: i === 0 ? 'Revision ' + calls.length : row.title
+        })) } }
+      }
+    } }) })
+    assert.equal(calls.length, 1)
+    await advance(4999)
+    assert.equal(calls.length, 1)
+    await advance(1)
+    assert.deepEqual(calls.at(-1), { detectAccounts: false })
+    assert.ok(panel.find({ text: 'Revision 2' }))
+    await panel.press({ text: 'Detect accounts' })
+    await advance(5000)
+    assert.equal(calls.length, 4)
+    assert.deepEqual(calls.at(-1), { detectAccounts: true, expectedProjectId: 'repo-fixture-project' })
+    await panel.press({ text: 'Stop detection' })
+    await advance(5000)
+    assert.equal(calls.length, 6)
+    assert.deepEqual(calls.at(-1), { detectAccounts: false })
+    await panel.setVisible(false)
+    await advance(15000)
+    assert.equal(calls.length, 6)
+    await panel.setVisible(true)
+    assert.equal(calls.length, 7)
+    await panel.unmount()
+    panel = undefined
+    mock.timers.tick(15000)
+    assert.equal(calls.length, 7)
+  } finally { mock.timers.reset() }
+})
+
+test('status bursts and terminal events advance the poll once without resetting the page', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    let calls = 0
+    const source = nineAgents()
+    const list = Array.from({ length: 21 }, (_, i) => ({ ...source.snapshot.rows[0]!, key: 'row-' + i, title: 'Tab ' + i }))
+    panel = await mountBase(panelModule, { host: mockHost({ requests: {
+      'iam.status': audit, 'iam.agents.list': () => {
+        calls++
+        return { ...source, snapshot: { ...source.snapshot, rows: list.slice(0, calls < 3 ? 21 : 7) } }
+      }
+    } }) })
+    await panel.press({ text: 'Next agents' })
+    await advance(3000)
+    for (let i = 0; i < 15; i++) await panel.post('iam.agents.changed', {})
+    await advance(349)
+    assert.equal(calls, 1)
+    await advance(1)
+    assert.equal(calls, 2)
+    assert.ok(panel.find({ text: 'Tab 20' }))
+    await advance(1650)
+    assert.equal(calls, 2)
+    await panel.emit('workspace.changed', { context: { workspaceId: 'work-a', branch: '', displayName: 'A', terminals: [] } })
+    await advance(350)
+    assert.equal(calls, 3)
+    assert.ok(panel.find({ text: '7 agents' }))
+    await advance(2000)
+    await panel.emit('workspace.changed', { context: { workspaceId: 'work-a', branch: '', displayName: 'A', terminals: [{ id: 'new-terminal' }] } })
+    assert.ok(panel.find({ text: '7 agents' }))
+    await advance(350)
+    assert.equal(calls, 4)
+  } finally { mock.timers.reset() }
+})
+
+test('the version matches release metadata and reveals local update instructions without external calls', async () => {
+  const metadata = (filename: string) => JSON.parse(readFileSync(new URL('../' + filename, import.meta.url), 'utf8'))
+  const { version, id } = metadata('orca-plugin.json')
+  assert.equal(metadata('package.json').version, version)
+  assert.equal(metadata('package-lock.json').packages[''].version, version)
+  const host = mockHost({ requests: { 'iam.status': audit } })
+  panel = await mountBase(panelModule, { host })
+  const command = { text: 'orca plugin update mugiwarafx.' + id }
+  const before = host.calls.length
+  assert.equal(panel.find(command), null)
+  await panel.press({ text: 'v' + version })
+  assert.ok(panel.find(command))
+  await panel.press({ text: 'Close update tips' })
+  assert.equal(panel.find(command), null)
+  assert.equal(host.calls.length, before)
+  assert.deepEqual(panel.errors, [])
+})
+
+test('a changed project clears email observations before retrying without detection', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    const calls: Array<{ detectAccounts: boolean; expectedProjectId?: string }> = []
+    let moved = false
+    const source = nineAgents()
+    panel = await mountBase(panelModule, { host: mockHost({ requests: {
+      'iam.status': audit, 'iam.agents.list': (input) => {
+        calls.push(input)
+        if (moved) return input.detectAccounts ? { ...emptyAgents, error: 'stale' as const } : emptyAgents
+        return source
+      }
+    } }) })
+    await panel.press({ text: 'Detect accounts' })
+    assert.ok(panel.find({ text: /developer@example.invalid/ }))
+    moved = true
+    await panel.emit('workspace.changed', { context: { workspaceId: 'work-b', branch: '', displayName: 'B', terminals: [] } })
+    assert.equal(panel.find({ text: /developer@example.invalid/ }), null)
+    await advance(2000)
+    assert.deepEqual(calls.at(-1), { detectAccounts: true, expectedProjectId: 'repo-fixture-project' })
+    assert.equal(panel.find({ text: 'Stop detection' }), null)
+    await advance(2000)
+    assert.deepEqual(calls.at(-1), { detectAccounts: false })
+    assert.equal(panel.find({ text: /developer@example.invalid/ }), null)
+  } finally { mock.timers.reset() }
+})
+
+test('a slow automatic scan queues just one follow-up and a hidden panel rejects late results', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  function deferredInventory() {
+    type Result = ReturnType<typeof nineAgents>
+    let resolve!: (value: Result) => void
+    const promise = new Promise<Result>((done) => { resolve = done })
+    return { promise, resolve }
+  }
+  const slow = deferredInventory()
+  const late = deferredInventory()
+  try {
+    let calls = 0
+    const inventory = nineAgents()
+    panel = await mountBase(panelModule, { host: mockHost({ requests: {
+      'iam.status': audit, 'iam.agents.list': () => {
+        calls++
+        if (calls === 3) return slow.promise
+        if (calls === 4) return late.promise
+        return inventory
+      }
+    } }) })
+    await panel.press({ text: 'Detect accounts' })
+    mock.timers.tick(5000)
+    await Promise.resolve()
+    assert.equal(calls, 3)
+    const events = Array.from({ length: 10 }, () => panel!.post('iam.agents.changed', {}))
+    mock.timers.tick(12000)
+    assert.equal(calls, 3)
+    slow.resolve(inventory)
+    await Promise.all(events)
+    await advance(349)
+    assert.equal(calls, 3)
+    mock.timers.tick(1)
+    await Promise.resolve()
+    assert.equal(calls, 4)
+    const hiding = panel.setVisible(false)
+    await Promise.resolve()
+    late.resolve(inventory)
+    await hiding
+    await advance(10000)
+    assert.equal(calls, 4)
+    assert.equal(panel.find({ text: /developer@example.invalid/ }), null)
+    assert.deepEqual(panel.errors, [])
+  } finally {
+    slow.resolve(nineAgents())
+    late.resolve(nineAgents())
+    mock.timers.reset()
+  }
+})
+
+test('all-project automation re-discovers local scope on open, switch and resume before reading profiles', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    const calls: Array<{ detectAccounts: boolean; expectedProjectId?: string }> = []
+    let projectId: string | null = 'local-a'
+    panel = await mountBase(panelModule, { host: mockHost({
+      settings: { autoDetectAccounts: true },
+      requests: {
+        'iam.status': audit,
+        'iam.agents.list': (input) => {
+          calls.push(input)
+          if (!projectId) return emptyAgents
+          const sample = nineAgents()
+          return { ...sample, snapshot: { ...sample.snapshot, projectId } }
+        }
+      }
+    }) })
+    const basic = { detectAccounts: false }
+    const scoped = (expectedProjectId: string) => ({ detectAccounts: true, expectedProjectId })
+    assert.deepEqual(calls, [basic, scoped('local-a')])
+    assert.equal(panel.valueOf({ label: 'Auto-detect accounts' }), true)
+    await advance(5000)
+    assert.deepEqual(calls, [basic, scoped('local-a'), scoped('local-a')])
+    projectId = 'local-b'
+    await panel.emit('workspace.changed', { context: { workspaceId: 'new-focus', branch: '', displayName: 'New project', terminals: [] } })
+    assert.equal(panel.find({ text: /developer@example.invalid/ }), null)
+    await advance(2000)
+    assert.deepEqual(calls.slice(-2), [basic, scoped('local-b')])
+    await panel.setVisible(false)
+    const before = calls.length
+    await advance(10000)
+    assert.equal(calls.length, before)
+    projectId = 'local-c'
+    await panel.setVisible(true)
+    assert.deepEqual(calls.slice(before), [basic, scoped('local-c')])
+    projectId = null
+    await panel.emit('workspace.changed', { context: null })
+    await advance(2000)
+    await advance(5000)
+    assert.deepEqual(calls.slice(-2), [basic, basic])
+    assert.equal(panel.find({ text: /developer@example.invalid/ }), null)
+    assert.deepEqual(panel.errors, [])
+  } finally { mock.timers.reset() }
+})
+
+test('the automatic preference can be switched off without revealing previous accounts', async () => {
+  const calls: boolean[] = []
+  const writes: boolean[] = []
+  const host = mockHost({ settings: { autoDetectAccounts: true }, requests: {
+    'iam.status': audit,
+    'iam.agents.list': ({ detectAccounts }) => {
+      calls.push(detectAccounts)
+      return detectAccounts ? nineAgents() : { ...emptyAgents, snapshot: { ...nineAgents().snapshot, rows: [] } }
+    },
+    'iam.auto-detect.set': (enabled) => {
+      writes.push(enabled)
+      host.respond('settings.get', { settings: { autoDetectAccounts: enabled } })
+      return { saved: true }
+    }
+  } })
+  panel = await mountBase(panelModule, { host })
+  assert.ok(panel.find({ text: /developer@example.invalid/ }))
+  await panel.toggle({ label: 'Auto-detect accounts' })
+  assert.deepEqual(writes, [false])
+  assert.equal(panel.find({ text: /developer@example.invalid/ }), null)
+  assert.ok(panel.find({ text: 'Detect accounts' }))
+  assert.deepEqual(calls, [false, true, false])
+  await panel.toggle({ label: 'Auto-detect accounts' })
+  assert.deepEqual(writes, [false, true])
+  assert.deepEqual(calls.slice(-2), [false, true])
+  assert.ok(panel.find({ text: /developer@example.invalid/ }))
+})
+
+test('provider badges use fixed local art, including Antigravity, and never use an unknown provider as an asset path', async () => {
+  const source = nineAgents()
+  const providers = ['antigravity', 'gemini', 'cursor', 'opencode2', 'copilot', 'aider', 'droid', 'amp', '../other']
+  source.snapshot = { ...source.snapshot, rows: source.snapshot.rows.map((row, index) => ({
+    ...row, provider: providers[index]!, providerLabel: index === 0 ? 'Antigravity' : 'Sample',
+    account: { state: 'unsupported', evidence: null, email: null }
+  })) }
+  panel = await mountBase(panelModule, { theme: 'dark', host: mockHost({ requests: {
+    'iam.status': audit, 'iam.agents.list': source
+  } }) })
+  const icons = panel.findAll({ type: 'Image' }).slice(1)
+  assert.equal(icons[0]?.props.alt, 'Antigravity')
+  assert.ok(panel.find({ text: 'Antigravity · No account detection' }))
+  assert.deepEqual(icons.map(icon => icon.props.src), [
+    'antigravity', 'gemini', 'cursor', 'opencode-dark', 'copilot-dark', 'aider-dark', 'droid', 'amp'
+  ].map(icon => 'assets/providers/' + icon + '.png'))
+  assert.ok(panel.find({ text: '?' }))
+  assert.deepEqual(panel.errors, [])
 })

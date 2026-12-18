@@ -61,6 +61,7 @@ declare module 'orca' {
     'iam.status': { input: undefined; output: IamStatus }
     'iam.current-project': { input: undefined; output: CurrentProject }
     'iam.selection.check': { input: { provider: IdentityProvider }; output: SelectionCheck }
+    'iam.auto-detect.set': { input: boolean; output: { saved: boolean } }
     'iam.agents.list': { input: { detectAccounts: boolean; expectedProjectId?: string }; output: AgentInventory }
     'iam.policy.read': { input: undefined; output: ProjectPolicyView }
     'iam.policy.validate': { input: { version: string; providersJson: string }; output: ProjectPolicyValidation }
@@ -70,7 +71,7 @@ declare module 'orca' {
   interface PluginPanelEvents {
     'iam.status.changed': IamStatus
     'iam.selection.invalidated': Record<string, never>
-    'iam.agents.invalidated': { scope: 'workspace' | 'policy' }
+    'iam.agents.invalidated': { scope: 'workspace' | 'policy' | 'preference' }
     'iam.agents.changed': Record<string, never>
     'iam.policy.invalidated': Record<string, never>
   }

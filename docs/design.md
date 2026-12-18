@@ -10,7 +10,9 @@ The principal AccountGate lesson is to distinguish configured intent from eviden
 
 Routing and access control answer different questions. A routing plugin can choose a configuration directory without proving which credentials ultimately authenticate. IAM does no routing. Its account-proof input is deliberately unused by the live adapter because the supported hook has no final receipt. A selected global account, a path to an account home, an environment variable or a successful login-status probe is insufficient for that claim.
 
-General UI status exposes mode, rule count and a fixed latest launch result. The private panel lists open project agents using real titles. It reads bounded native title metadata on request and account metadata only after Detect accounts. A scoped editor validates and explicitly saves one project's provider rules while preserving mode and other projects. The secondary selected-account comparison remains separate. All observations stay outside launch proof. The policy setting is ordinary local configuration, not a protected authorization store or durable audit log.
+General UI status exposes mode, rule count and a fixed latest launch result. The private panel lists open project agents using real titles. While visible, it refreshes bounded native title metadata. Profile checks require **Detect accounts** for one project or **Auto-detect accounts** for all local projects. Automatic detection defaults to off.
+
+The editor validates and saves one project's provider rules while preserving the mode and other projects. The selected-account comparison runs separately. Launch decisions never treat a profile observation as proof of identity. Orca stores policy as ordinary local configuration.
 
 ## Community precedents
 
@@ -50,4 +52,4 @@ That future enforcement work also needs stable arbitrary-workspace resolution, c
 
 ## Local artwork
 
-The six supplied brand originals remain byte-identical. [brand.html](brand.html) previews the themed interactive SVGs, WebP animations and static plugin marks offline. The runtime includes the two PNG marks, provider glyphs and a static [catalog cover](../assets/iam-cover.png). The cover is a 1600 × 1000 browser screenshot of [cover.html](cover.html), which places the unedited black tile beside the IAM wordmark. The gallery, animation originals and screenshot tooling are not runtime dependencies.
+The six supplied brand originals remain byte-identical. [brand.html](brand.html) previews the themed interactive SVGs, WebP animations and static plugin marks offline. The runtime includes the two PNG marks, provider glyphs and a static [catalog cover](../assets/iam-cover.png). The [offline cover preview](cover.html) shows the same 16:10 demo as the README. The demo uses fictional conversations and sample accounts. The gallery, animation originals and screenshot tooling are not runtime dependencies.

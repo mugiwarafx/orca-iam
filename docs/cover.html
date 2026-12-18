@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
-  <title>IAM cover lockup</title>
+  <title>IAM for Orca · Catalog preview</title>
   <style>
-    * { box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; margin: 0; }
-    body { display: grid; place-items: center; background: #f7f7f5; color: #090a09; }
-    main { display: flex; align-items: center; justify-content: center; gap: 64px; transform: translateX(-10px); }
-    img { width: 312px; height: 312px; display: block; }
-    span { font: 620 282px/.95 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; letter-spacing: -.015em; padding-right: .015em; transform: translateY(-3px); }
+    body { margin: 0; display: grid; place-items: center; min-height: 100vh; background: #161616; }
+    img { display: block; width: min(100vw, 160vh); height: auto; }
   </style>
 </head>
-<body><main aria-label="IAM"><img src="../assets/brand/iam-icona-negre.png" alt="IAM fin mark" width="312" height="312"><span aria-hidden="true">IAM</span></main></body>
+<body>
+  <main>
+    <img src="../assets/iam-cover.png" alt="IAM flags a Claude profile outside the project rules in red and a different current Codex profile in amber.">
+  </main>
+</body>
 </html>
