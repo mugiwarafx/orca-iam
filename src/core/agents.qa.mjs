@@ -129,6 +129,27 @@ test("Claude session profile matches require exact workspace, terminal, session 
   assert.equal(collision.rows[0].account.state, "unavailable");
 });
 
+test("a Claude login conflict is scoped to its terminal and never identifies a user or satisfies an allowlist", () => {
+  const conflict = { accountId: "account-example", home: "/synthetic/claude-profiles/account-example/home", loginMismatch: true };
+  const blocked = { ...roster(), byAccountId: {}, managedHomes: [conflict] };
+  const claim = { workspaceId: "alpha", terminalId: "one", sessionId: "session-one", provider: "claude", email: null, accountId: conflict.accountId, source: "profile-conflict" };
+  const render = (claims, accounts = blocked) => projectOpenAgents({ ...input(), rosters: [accounts], nativeRows: [native()], sessionProfiles: claims });
+  const snapshot = render([claim]);
+  assert.deepEqual(snapshot.rows.map((row) => row.account.state), ["profile-conflict", "unavailable", "unavailable"]);
+  assert(snapshot.rows.every((row) => row.account.email === null && row.details.accountId === null));
+  assert.doesNotMatch(JSON.stringify(snapshot), /account-example|synthetic|@example/);
+  const observed = compareAgentObservation(policy([{ accountId: conflict.accountId }]), {
+    projectId: "project-example", account: snapshot.rows[0].account, provider: "claude", accountId: null
+  });
+  assert.equal(observed.outcome, "unknown");
+  assert.equal(render([claim], roster()).rows[0].account.state, "unavailable");
+  for (const changed of [{ workspaceId: "beta" }, { terminalId: "two" }, { sessionId: "other" },
+    { email: "foreign@example.org" }, { source: "session-profile", email: "saved@example.org" }]) {
+    assert.equal(render([{ ...claim, ...changed }]).rows[0].account.state, "unavailable");
+  }
+  assert.equal(render([claim, claim]).rows[0].account.state, "unavailable");
+});
+
 test("policy red marks describe only well-identified observations and distinguish current system metadata", () => {
   const check = (accounts, account = observed("wrong@example.org"), accountId = "wrong-account", provider = "claude") => compareAgentObservation(policy(accounts), { projectId: "project-example", provider, account, accountId });
   assert.equal(check([{ email: "engineer@example.org" }]).outcome, "violation");

@@ -80,6 +80,8 @@ The panel uses bundled Orca icons for known agents, including Antigravity, Gemin
 | **Last launch** | A native chat's validated saved launch profile matches a current roster entry. |
 | **System profile now** | A native Codex launch recorded the exact default profile. The email describes that profile today. |
 
+**Claude sign-in mismatch** means Orca found a different login in the saved profile for that terminal. IAM withholds both emails. Check the flagged session before continuing. Switching accounts in Orca can restart other sessions.
+
 A red **Policy mismatch** marks a denied provider, an empty allowlist, or a mismatch in a last-launch or session-profile observation. Missing or ambiguous data stays a warning. A system-profile mismatch also stays a warning because it describes current metadata. Matching an observed profile does not prove that the session uses an allowed login. See [account sources and limits](docs/identity-resolution.md).
 
 The list is capped and paginated. A partial-snapshot notice means some workspaces, rows or metadata could not be included. Account observations stay in the private panel and never supply launch authorization.

@@ -3,7 +3,7 @@ import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { normalizeIdentityEmail, type AccountRoster } from "../core/identity.ts";
-import type { SessionProfileMatch } from "../core/agents.ts";
+import type { SessionProfileEvidence, SessionProfileMatch } from "../core/agents.ts";
 
 export const CLAUDE_SESSION_DIRECTORY_LIMIT = 32;
 export const CLAUDE_SESSION_FILE_LIMIT = 512;
@@ -15,7 +15,9 @@ export type ClaudeSessionProfileResult =
   | Readonly<{ state: "ok"; matches: readonly SessionProfileMatch[]; partial: boolean }>
   | Readonly<{ state: "unsupported" | "unavailable"; reason: "unsupported-runtime" | "invalid-input" | "aborted" }>;
 
-const METADATA = ["startedAt", "procStart", "version", "peerProtocol", "peerFeatures", "kind", "entrypoint", "pidDomain", "asksForConvertedSkills", "messagingSocketPath", "name", "nameSource", "nameSince", "updatedAt", "status", "statusUpdatedAt", "promptedAt"];
+const NUMERIC_FIELDS = ["startedAt", "peerProtocol", "nameSince", "updatedAt", "statusUpdatedAt", "promptedAt"];
+const TEXT_FIELDS = ["procStart", "version", "kind", "entrypoint", "pidDomain", "messagingSocketPath", "name", "nameSource", "status", "waitingFor"];
+const METADATA = new Set(["pid", "sessionId", "cwd", "asksForConvertedSkills", "peerFeatures", ...NUMERIC_FIELDS, ...TEXT_FIELDS]);
 function invalid(): never { throw new Error("Unavailable session profile"); }
 function identifier(value: unknown, maximum = 1024): string {
   if (typeof value !== "string" || !value.length || value.length > maximum || /[\u0000-\u001f\u007f-\u009f]/.test(value)) invalid();
@@ -54,12 +56,12 @@ function metadata(text: string, filenamePid: number): { pid: number; sessionId: 
   const value: unknown = JSON.parse(text);
   if (!value || typeof value !== "object" || Array.isArray(value) || duplicateMembers(text, value)) invalid();
   const raw = value as Record<string, unknown>;
-  if (Object.keys(raw).some((key) => !["pid", "sessionId", "cwd", ...METADATA].includes(key))) invalid();
+  if (Object.keys(raw).some((key) => !METADATA.has(key))) invalid();
   if (raw.pid !== filenamePid || !Number.isSafeInteger(raw.pid) || filenamePid < 1 || filenamePid > 2_147_483_647) invalid();
-  for (const key of ["startedAt", "peerProtocol", "nameSince", "updatedAt", "statusUpdatedAt", "promptedAt"]) {
+  for (const key of NUMERIC_FIELDS) {
     if (Object.hasOwn(raw, key) && (typeof raw[key] !== "number" || !Number.isFinite(raw[key]) || (raw[key] as number) < 0)) invalid();
   }
-  for (const key of ["procStart", "version", "kind", "entrypoint", "pidDomain", "messagingSocketPath", "name", "nameSource", "status"]) {
+  for (const key of TEXT_FIELDS) {
     if (Object.hasOwn(raw, key) && (typeof raw[key] !== "string" || (raw[key] as string).length > 4096 || (raw[key] as string).includes("\0"))) invalid();
   }
   if (Object.hasOwn(raw, "asksForConvertedSkills") && raw.asksForConvertedSkills !== null && typeof raw.asksForConvertedSkills !== "boolean") invalid();
@@ -101,21 +103,29 @@ export function createClaudeSessionProfileReader(options: Readonly<{ homeDirecto
       for (const target of targets) if (!await directory(target.workspacePath)) invalid();
       const profileDirectory = canonicalPath(options.profileDirectory);
       if (!await directory(profileDirectory)) invalid();
-      const roots: { home: string; email: string; accountId: string | null }[] = [];
+      const roots: { home: string; profile: SessionProfileEvidence }[] = [];
       for (const value of input.roster.managedHomes) {
         const accountId = identifier(value.accountId, 256);
         const home = canonicalPath(value.home);
-        const email = Object.hasOwn(input.roster.byAccountId, accountId) ? normalizeIdentityEmail(input.roster.byAccountId[accountId]) : null;
-        if (!email || !/^[A-Za-z0-9_-]+$/.test(accountId) || home !== join(profileDirectory, "claude-profiles", accountId, "home")) invalid();
-        roots.push({ home, email, accountId });
+        if (!/^[A-Za-z0-9_-]+$/.test(accountId) || home !== join(profileDirectory, "claude-profiles", accountId, "home")) invalid();
+        const hasEmail = Object.hasOwn(input.roster.byAccountId, accountId);
+        if (value.loginMismatch === true) {
+          // Keep conflicts in the uniqueness check without attributing either login.
+          if (hasEmail) invalid();
+          roots.push({ home, profile: { source: "profile-conflict", email: null, accountId } });
+        } else {
+          const email = hasEmail ? normalizeIdentityEmail(input.roster.byAccountId[accountId]) : null;
+          if (!email) invalid();
+          roots.push({ home, profile: { source: "session-profile", email, accountId } });
+        }
       }
       const systemHome = join(canonicalPath(options.homeDirectory), ".claude");
       if (input.roster.systemHome === systemHome) {
         const email = normalizeIdentityEmail(input.roster.systemEmail);
-        if (email) roots.push({ home: systemHome, email, accountId: null });
+        if (email) roots.push({ home: systemHome, profile: { source: "session-profile", email, accountId: null } });
       }
       if (roots.length > CLAUDE_SESSION_DIRECTORY_LIMIT || new Set(roots.map((root) => root.home)).size !== roots.length) invalid();
-      const observations: { sessionId: string; cwd: string; email: string; accountId: string | null }[] = [];
+      const observations: { sessionId: string; cwd: string; profile: SessionProfileEvidence }[] = [];
       let files = 0;
       let unsafe = false;
       for (const root of roots) {
@@ -143,7 +153,7 @@ export function createClaudeSessionProfileReader(options: Readonly<{ homeDirecto
             if (!relevant) continue;
             if (!(options.processAlive ?? livePid)(item.pid)) continue;
             if (!await directory(item.cwd)) invalid();
-            observations.push({ sessionId: item.sessionId, cwd: item.cwd, email: root.email, accountId: root.accountId });
+            observations.push({ sessionId: item.sessionId, cwd: item.cwd, profile: root.profile });
           }
         } catch { unsafe = true; }
       }
@@ -156,7 +166,7 @@ export function createClaudeSessionProfileReader(options: Readonly<{ homeDirecto
         });
         if (candidates.length !== 1) continue;
         const item = candidates[0]!;
-        matches.push(Object.freeze({ workspaceId: target.workspaceId, terminalId: target.terminalId, sessionId: target.sessionId, provider: "claude", email: item.email, accountId: item.accountId, source: "session-profile" }));
+        matches.push(Object.freeze({ workspaceId: target.workspaceId, terminalId: target.terminalId, sessionId: target.sessionId, provider: "claude", ...item.profile }));
       }
       return { state: "ok", matches: Object.freeze(matches), partial: targets.length !== allTargets.length };
     } catch { return { state: "unavailable", reason: "invalid-input" }; }

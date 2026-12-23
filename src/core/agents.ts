@@ -16,14 +16,15 @@ export type NativeMetadataRow = Readonly<{
   }>;
 }>;
 
-export type SessionProfileMatch = Readonly<{
+export type SessionProfileEvidence =
+  | Readonly<{ source: "session-profile"; email: string; accountId: string | null }>
+  | Readonly<{ source: "profile-conflict"; email: null; accountId: string }>;
+
+export type SessionProfileMatch = SessionProfileEvidence & Readonly<{
   workspaceId: string;
   terminalId: string;
   sessionId: string;
   provider: "claude";
-  email: string;
-  accountId: string | null;
-  source: "session-profile";
 }>;
 
 export type OpenAgentRow = Readonly<{
@@ -37,7 +38,7 @@ export type OpenAgentRow = Readonly<{
   currentWorkspace: boolean;
   active: boolean | null;
   account: Readonly<{
-    state: "detected" | "unavailable" | "unsupported";
+    state: "detected" | "unavailable" | "unsupported" | "profile-conflict";
     email: string | null;
     evidence: "last-launch" | "system-profile-now" | "session-profile" | null;
   }>;
@@ -204,13 +205,20 @@ export function projectOpenAgents(input: OpenAgentInput): OpenAgentSnapshot {
           const roster = safeRoster(rosters, identityProvider);
           if (identityProvider === "claude" && sessionId && roster) {
             const claims = profiles.map((claim) => fields(claim, ["workspaceId", "terminalId", "sessionId", "provider", "email", "accountId", "source"]))
-              .filter((claim) => claim.workspaceId === workspaceId && claim.terminalId === terminalId && claim.sessionId === sessionId && claim.provider === "claude" && claim.source === "session-profile");
+              .filter((claim) => claim.workspaceId === workspaceId && claim.terminalId === terminalId && claim.sessionId === sessionId && claim.provider === "claude");
             if (claims.length === 1) {
               const claim = claims[0]!;
               const email = normalizeIdentityEmail(claim.email);
               const expected = claim.accountId === null ? roster.systemEmail
                 : typeof claim.accountId === "string" && Object.hasOwn(roster.byAccountId, claim.accountId) ? roster.byAccountId[claim.accountId] : null;
-              if (email && email === expected) {
+              if (claim.source === "profile-conflict" && claim.email === null && typeof claim.accountId === "string"
+                && !Object.hasOwn(roster.byAccountId, claim.accountId)
+                && roster.managedHomes.some((value) => {
+                  const home = fields(value, ["accountId", "home"], ["loginMismatch"]);
+                  return home.accountId === claim.accountId && home.loginMismatch === true;
+                })) {
+                account = Object.freeze({ state: "profile-conflict", email: null, evidence: null });
+              } else if (claim.source === "session-profile" && email && email === expected) {
                 account = detected(email, "session-profile", account);
                 accountId = claim.accountId as string | null;
               }
@@ -302,7 +310,7 @@ export function compareAgentObservation(policy: Policy, input: Readonly<{
     accountId = raw.accountId === null ? null : id(raw.accountId, 256);
     if (accountId !== null && /[^!-~]/.test(accountId)) invalid();
     account = fields(raw.account, ["state", "email", "evidence"]);
-    if (!["detected", "unavailable", "unsupported"].includes(account.state as string)) invalid();
+    if (!["detected", "unavailable", "unsupported", "profile-conflict"].includes(account.state as string)) invalid();
     email = account.email === null ? null : normalizeIdentityEmail(account.email);
     if (account.state === "detected") {
       if (!email || !["last-launch", "system-profile-now", "session-profile"].includes(account.evidence as string)) invalid();

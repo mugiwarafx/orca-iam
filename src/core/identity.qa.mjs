@@ -194,6 +194,32 @@ test("private display validation strips unsafe adapter results even when a polic
   assert.equal(Object.isFrozen(projected), true);
 });
 
+test("a mismatched Claude login never supplies either email or overrides a healthy profile", () => {
+  const mismatchedLogin = { email: "foreign@example.org", organizationUuid: "foreign-id", organizationName: "Foreign name" };
+  const home = "/synthetic/claude-profiles/conflicting/home";
+  const conflict = row("claude", { id: "conflicting", email: "saved@example.org", home, needsSignIn: true, mismatchedLogin });
+  const accounts = [conflict, row("claude")];
+  const text = JSON.stringify(envelope("claude", { accounts }));
+  assert.equal(parseSelectedIdentityJson("claude", text).email, email);
+  const roster = parseAccountRosterJson("claude", text);
+  assert.equal(roster.state, "ready");
+  assert.deepEqual(Object.keys(roster.byAccountId), [accountId]);
+  assert.deepEqual(roster.managedHomes, [{ accountId: "conflicting", home, loginMismatch: true }]);
+  assert.doesNotMatch(JSON.stringify(roster), /saved@example|foreign/i);
+  for (const needsSignIn of [true, undefined]) {
+    unknown(observation("claude", { accounts: [row("claude", { mismatchedLogin, needsSignIn })] }), "sign-in-required");
+  }
+  const nullable = { email: "different@example.org", organizationUuid: null, organizationName: null };
+  unknown(observation("claude", { accounts: [row("claude", { mismatchedLogin: nullable })] }), "sign-in-required");
+  unknown(observation("codex", { accounts: [row("codex", { mismatchedLogin })] }), "invalid-output");
+  for (const invalid of [null, false, {}, { ...mismatchedLogin, extra: "unexpected" },
+    { ...mismatchedLogin, email: "bad" }, { ...mismatchedLogin, organizationName: 1 },
+    { ...mismatchedLogin, organizationUuid: [] }]) {
+    const malformed = JSON.stringify(envelope("claude", { accounts: [row("claude"), { ...conflict, mismatchedLogin: invalid }] }));
+    assert.equal(parseAccountRosterJson("claude", malformed).state, "unknown");
+  }
+});
+
 test("private rosters resolve all exact host IDs and safe system metadata independently of selected choice", () => {
   const value = envelope("claude", { activeAccountId: "not-in-roster", systemDefaultEmail: "system@example.org", systemDefaultHome: "/synthetic/system" });
   value.result.accounts[0].home = "/synthetic/claude-profiles/managed-example-primary/home";
