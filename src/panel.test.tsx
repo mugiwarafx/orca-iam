@@ -237,6 +237,37 @@ test('unlinked status count appears only once inside details and is omitted when
   assert.ok(panel.find({ type: 'Text', text: '2 unlinked agent statuses are outside the terminal list.' }))
 })
 
+test('a conflicting Claude profile warns alongside healthy rows and never suggests a login for the affected terminal', async () => {
+  const data = nineAgents()
+  const rows = data.snapshot.rows.slice(0, 2).map((row, index) => index === 0 ? {
+    ...row, account: { state: 'profile-conflict' as const, email: null, evidence: null },
+    details: { ...row.details, accountId: null }
+  } : row)
+  const result = { ...data, snapshot: { ...data.snapshot, rows }, observations: {} }
+  panel = await mountBase(panelModule, { host: mockHost({ requests: {
+    'iam.status': audit, 'iam.agents.list': result
+  } }) })
+  assert.equal(panel.find({ type: 'Text', text: 'Claude sign-in mismatch' })?.props.tone, 'warning')
+  assert.ok(panel.find({ text: /developer@example.invalid · Session profile/ }))
+  assert.equal(panel.find({ text: 'Policy mismatch' }), null)
+  await panel.toggle({ label: 'Agent details' })
+  assert.ok(panel.find({ text: /Saved profile and login differ/ }))
+  assert.deepEqual(panel.errors, [])
+})
+
+test('a checked but unavailable account stays amber even in an unrestricted project', async () => {
+  const data = nineAgents()
+  const missing = data.snapshot.rows[7]!
+  const result = { ...data, snapshot: { ...data.snapshot, rows: [missing] },
+    observations: { [missing.key]: { outcome: 'unrestricted' as const, reason: 'no-rules' as const } } }
+  panel = await mountBase(panelModule, { host: mockHost({ requests: {
+    'iam.status': audit, 'iam.agents.list': result
+  } }) })
+  assert.equal(panel.find({ type: 'Text', text: 'Account unavailable' })?.props.tone, 'warning')
+  assert.equal(panel.find({ text: 'Policy mismatch' }), null)
+  assert.deepEqual(panel.errors, [])
+})
+
 test('account watching requires an explicit scoped click and clears when hidden', async () => {
   const calls: { detectAccounts: boolean; expectedProjectId?: string }[] = []
   const detected = nineAgents()
@@ -249,7 +280,7 @@ test('account watching requires an explicit scoped click and clears when hidden'
   assert.equal(calls.length, 1)
   assert.equal(calls[0]?.detectAccounts, false)
   assert.equal(panel.find({ text: /developer@example.invalid/ }), null)
-  assert.ok(panel.find({ text: 'Claude · Not checked' }))
+  assert.equal(panel.find({ type: 'Text', text: 'Claude · Not checked' })?.props.tone, 'neutral')
   await panel.press({ text: 'Detect accounts' })
   assert.deepEqual(calls.at(-1), { detectAccounts: true, expectedProjectId: 'repo-fixture-project' })
   assert.ok(panel.find({ text: 'Stop detection' }))
@@ -568,7 +599,7 @@ test('provider badges use fixed local art, including Antigravity, and never use 
   } }) })
   const icons = panel.findAll({ type: 'Image' }).slice(1)
   assert.equal(icons[0]?.props.alt, 'Antigravity')
-  assert.ok(panel.find({ text: 'Antigravity · No account detection' }))
+  assert.equal(panel.find({ type: 'Text', text: 'Antigravity · No account detection' })?.props.tone, 'neutral')
   assert.deepEqual(icons.map(icon => icon.props.src), [
     'antigravity', 'gemini', 'cursor', 'opencode-dark', 'copilot-dark', 'aider-dark', 'droid', 'amp'
   ].map(icon => 'assets/providers/' + icon + '.png'))

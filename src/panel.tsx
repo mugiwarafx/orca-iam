@@ -9,7 +9,7 @@ import { ProjectPolicyEditor, openProjectEditor, resetProjectEditor, invalidateP
 
 // Component panels cannot import the JSON manifest. Tests verify this label
 // against the manifest and package versions for every release.
-const VERSION = '0.3.3'
+const VERSION = '0.3.4'
 const showUpdates = atom(false)
 const status = atom<IamStatus | null>(null)
 const unavailable = atom(false)
@@ -350,6 +350,11 @@ export default function Panel() {
             <Callout tone="warning" title="Agent list unavailable">The project or request changed, or the local source could not answer. Refresh the list.</Callout>
           ) : agents?.snapshot.rows.length ? (
             <Stack gap="sm">
+              {rows.some((agent) => agent.account.state === 'profile-conflict') && (
+                <Callout tone="warning" title="Check Claude accounts">
+                  Orca found a different login in a saved profile. Verify the flagged sessions before continuing. Switching accounts can restart other sessions.
+                </Callout>
+              )}
               {rows.map((agent) => {
                 const providerIcon = providerIconPath(agent.provider, env.theme.colorScheme)
                 const evidence = agent.account.evidence === 'last-launch' ? 'Last launch'
@@ -357,19 +362,22 @@ export default function Panel() {
                   : agent.account.evidence === 'session-profile' ? 'Session profile' : null
                 const flag = agents.observations[agent.key]
                 const violation = flag?.outcome === 'violation'
-                const unknown = !flag || flag.outcome === 'unknown'
+                const conflict = agent.account.state === 'profile-conflict'
+                const warn = agents.detection !== 'not-requested' && agent.account.state !== 'unsupported'
+                  && (conflict || agent.account.state === 'unavailable' || !flag || flag.outcome === 'unknown')
                 const systemDiffers = flag?.reason === 'system-profile-now-mismatch'
                 return (
                   <Box key={agent.key} direction="row" gap="sm" align="center" padding="xs" background={violation ? 'danger' : agent.currentWorkspace ? 'muted' : 'none'} radius="sm">
-                    <Box width={2} height={28} shrink={false} background={violation ? 'danger' : unknown ? 'warning' : agent.state === 'working' ? 'accent' : 'muted'} />
+                    <Box width={2} height={28} shrink={false} background={violation ? 'danger' : warn ? 'warning' : agent.state === 'working' ? 'accent' : 'muted'} />
                     <Box width={20} height={20} shrink={false} align="center" justify="center">{providerIcon ? <Image src={providerIcon} alt={agent.providerLabel} size="full" fit="contain" /> : <Text muted size="sm">?</Text>}</Box>
                     <Box direction="column" grow shrink gap="none">
                       <Text size="sm" weight="semibold" truncate>{agent.title}{agent.active === true ? ' · Active tab' : ''}</Text>
                       {violation && <Text size="xs" tone="danger" weight="semibold">Policy mismatch</Text>}
                       {systemDiffers && <Text size="xs" tone="warning" weight="semibold">System profile differs</Text>}
-                      <Text size="xs" tone={unknown && agents.detection !== 'not-requested' ? 'warning' : 'neutral'} truncate>{agent.account.email
+                      <Text size="xs" tone={warn ? 'warning' : 'neutral'} truncate>{agent.account.email
                         ? `${agent.account.email}${evidence ? ` · ${evidence}` : ''}`
                         : agents.detection === 'not-requested' ? `${agent.providerLabel} · Not checked`
+                        : conflict ? 'Claude sign-in mismatch'
                         : agent.account.state === 'unsupported' ? `${agent.providerLabel} · No account detection` : 'Account unavailable'}</Text>
                     </Box>
                   </Box>
@@ -387,7 +395,8 @@ export default function Panel() {
                   {rows.map((agent) => <Stack key={agent.key} gap="xs">
                     <Text weight="medium">{agent.title}</Text>
                     <Text size="sm">Email: {agent.account.email ?? 'Unavailable'}</Text>
-                    <Text muted size="sm">Evidence: {agent.account.evidence === 'last-launch' ? 'Last launch'
+                    <Text muted size="sm">Evidence: {agent.account.state === 'profile-conflict' ? 'Saved profile and login differ'
+                      : agent.account.evidence === 'last-launch' ? 'Last launch'
                       : agent.account.evidence === 'system-profile-now' ? 'System profile now'
                       : agent.account.evidence === 'session-profile' ? 'Session profile' : 'Not detected'}</Text>
                     {agents.observations[agent.key]?.reason === 'system-profile-now-mismatch' && <Text tone="warning" size="sm">The current system profile differs from this project's account rule. It describes today's local profile, not the launch account or live authentication.</Text>}

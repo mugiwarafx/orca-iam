@@ -4,12 +4,15 @@ export type IdentityProvider = "claude" | "codex";
 export const IDENTITY_JSON_MAX_BYTES = 65_536;
 export const IDENTITY_ACCOUNT_MAX_COUNT = 100;
 
+/** A conflicting home can identify a session to warn about, but cannot supply an email. */
+type ManagedHome = Readonly<{ accountId: string; home: string; loginMismatch?: true }>;
+
 /** Private lookup metadata. Never send a roster to a panel or use the selected account as fallback. */
 export type AccountRoster = Readonly<{
   provider: IdentityProvider;
   state: "ready" | "unknown";
   byAccountId: Readonly<Record<string, string>>;
-  managedHomes: readonly Readonly<{ accountId: string; home: string }>[];
+  managedHomes: readonly ManagedHome[];
   systemEmail: string | null;
   systemHome: string | null;
   reason: "roster-ready" | "invalid-output" | "account-ambiguous";
@@ -137,6 +140,7 @@ type Account = {
   runtime: "host" | "wsl";
   distro: string | null;
   needsSignIn: boolean;
+  loginMismatch: boolean;
   fallback: boolean;
   authenticated: boolean;
 };
@@ -144,7 +148,7 @@ type Account = {
 function account(provider: IdentityProvider, value: unknown): Account {
   const common = ["id", "email", "createdAt", "updatedAt", "lastAuthenticatedAt"];
   const raw = provider === "claude"
-    ? fields(value, [...common, "authMethod"], ["displayName", "managedAuthRuntime", "wslDistro", "organizationUuid", "organizationName", "needsSignIn", "runsOnSystemDefault", "home"])
+    ? fields(value, [...common, "authMethod"], ["displayName", "managedAuthRuntime", "wslDistro", "organizationUuid", "organizationName", "needsSignIn", "mismatchedLogin", "runsOnSystemDefault", "home"])
     : fields(value, common, ["displayName", "managedHomeRuntime", "wslDistro", "providerAccountId", "workspaceLabel", "workspaceAccountId"]);
   const id = identifier(raw.id);
   const email = emailAddress(raw.email);
@@ -160,6 +164,13 @@ function account(provider: IdentityProvider, value: unknown): Account {
     if (raw.authMethod !== "subscription-oauth" && raw.authMethod !== "unknown") invalid();
     if (Object.hasOwn(raw, "organizationUuid")) nullableId(raw.organizationUuid);
     optionalText(raw, "organizationName", 512, true);
+    if (Object.hasOwn(raw, "mismatchedLogin")) {
+      // Orca can find another login in a saved folder. Validate and discard the foreign identity.
+      const login = fields(raw.mismatchedLogin, ["email", "organizationUuid", "organizationName"]);
+      emailAddress(login.email);
+      nullableId(login.organizationUuid);
+      if (login.organizationName !== null) textValue(login.organizationName, 512);
+    }
     if (Object.hasOwn(raw, "home")) textValue(raw.home, 4096, true);
     for (const key of ["needsSignIn", "runsOnSystemDefault"]) {
       if (Object.hasOwn(raw, key) && raw[key] !== true) invalid();
@@ -174,6 +185,7 @@ function account(provider: IdentityProvider, value: unknown): Account {
     id, email, runtime,
     distro: typeof raw.wslDistro === "string" ? raw.wslDistro : null,
     needsSignIn: raw.needsSignIn === true,
+    loginMismatch: Object.hasOwn(raw, "mismatchedLogin"),
     fallback: raw.runsOnSystemDefault === true,
     authenticated: authenticatedAt > 0 && (provider !== "claude" || raw.authMethod === "subscription-oauth"),
   };
@@ -240,7 +252,7 @@ export function parseSelectedIdentityJson(provider: IdentityProvider, text: stri
     if (!row) return unknown(provider, "account-missing");
     if (row.runtime === "wsl") return unknown(provider, "unsupported-runtime");
     if (row.distro !== null) return unknown(provider, "runtime-conflict");
-    if (row.needsSignIn || !row.authenticated) return unknown(provider, "sign-in-required");
+    if (row.loginMismatch || row.needsSignIn || !row.authenticated) return unknown(provider, "sign-in-required");
     if (row.fallback) return unknown(provider, "system-fallback");
     return Object.freeze({ provider, kind: "managed", accountId: row.id, email: row.email, reason: "managed-selection" });
   } catch {
@@ -293,12 +305,18 @@ export function parseAccountRosterJson(provider: IdentityProvider, text: string)
     if (checked.reason === "invalid-output" || checked.reason === "account-ambiguous") return empty(checked.reason);
     const state = (JSON.parse(text) as { result: Record<string, unknown> }).result;
     const byAccountId: Record<string, string> = Object.create(null);
-    const managedHomes: Readonly<{ accountId: string; home: string }>[] = [];
+    const managedHomes: ManagedHome[] = [];
     for (const value of state.accounts as unknown[]) {
       const row = account(provider, value);
       if (row.runtime !== "host" || row.distro !== null) continue;
-      byAccountId[row.id] = row.email;
       const home = (value as Record<string, unknown>).home;
+      if (row.loginMismatch) {
+        if (typeof home === "string" && !row.fallback) {
+          managedHomes.push(Object.freeze({ accountId: row.id, home, loginMismatch: true }));
+        }
+        continue;
+      }
+      byAccountId[row.id] = row.email;
       if (provider === "claude" && typeof home === "string" && !row.fallback && !row.needsSignIn) {
         managedHomes.push(Object.freeze({ accountId: row.id, home }));
       }
