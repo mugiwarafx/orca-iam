@@ -9,7 +9,7 @@ import { ProjectPolicyEditor, openProjectEditor, resetProjectEditor, invalidateP
 
 // Component panels cannot import the JSON manifest. Tests verify this label
 // against the manifest and package versions for every release.
-const VERSION = '0.3.3'
+const VERSION = '0.3.4'
 const showUpdates = atom(false)
 const status = atom<IamStatus | null>(null)
 const unavailable = atom(false)

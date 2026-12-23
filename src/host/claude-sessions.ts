@@ -15,7 +15,7 @@ export type ClaudeSessionProfileResult =
   | Readonly<{ state: "ok"; matches: readonly SessionProfileMatch[]; partial: boolean }>
   | Readonly<{ state: "unsupported" | "unavailable"; reason: "unsupported-runtime" | "invalid-input" | "aborted" }>;
 
-const METADATA = ["startedAt", "procStart", "version", "peerProtocol", "peerFeatures", "kind", "entrypoint", "pidDomain", "asksForConvertedSkills", "messagingSocketPath", "name", "nameSource", "nameSince", "updatedAt", "status", "statusUpdatedAt"];
+const METADATA = ["startedAt", "procStart", "version", "peerProtocol", "peerFeatures", "kind", "entrypoint", "pidDomain", "asksForConvertedSkills", "messagingSocketPath", "name", "nameSource", "nameSince", "updatedAt", "status", "statusUpdatedAt", "promptedAt"];
 function invalid(): never { throw new Error("Unavailable session profile"); }
 function identifier(value: unknown, maximum = 1024): string {
   if (typeof value !== "string" || !value.length || value.length > maximum || /[\u0000-\u001f\u007f-\u009f]/.test(value)) invalid();
@@ -56,13 +56,13 @@ function metadata(text: string, filenamePid: number): { pid: number; sessionId: 
   const raw = value as Record<string, unknown>;
   if (Object.keys(raw).some((key) => !["pid", "sessionId", "cwd", ...METADATA].includes(key))) invalid();
   if (raw.pid !== filenamePid || !Number.isSafeInteger(raw.pid) || filenamePid < 1 || filenamePid > 2_147_483_647) invalid();
-  for (const key of ["startedAt", "peerProtocol", "nameSince", "updatedAt", "statusUpdatedAt"]) {
+  for (const key of ["startedAt", "peerProtocol", "nameSince", "updatedAt", "statusUpdatedAt", "promptedAt"]) {
     if (Object.hasOwn(raw, key) && (typeof raw[key] !== "number" || !Number.isFinite(raw[key]) || (raw[key] as number) < 0)) invalid();
   }
   for (const key of ["procStart", "version", "kind", "entrypoint", "pidDomain", "messagingSocketPath", "name", "nameSource", "status"]) {
     if (Object.hasOwn(raw, key) && (typeof raw[key] !== "string" || (raw[key] as string).length > 4096 || (raw[key] as string).includes("\0"))) invalid();
   }
-  if (Object.hasOwn(raw, "asksForConvertedSkills") && typeof raw.asksForConvertedSkills !== "boolean") invalid();
+  if (Object.hasOwn(raw, "asksForConvertedSkills") && raw.asksForConvertedSkills !== null && typeof raw.asksForConvertedSkills !== "boolean") invalid();
   if (Object.hasOwn(raw, "peerFeatures") && (!raw.peerFeatures || typeof raw.peerFeatures !== "object" || Object.keys(raw.peerFeatures).length > 100)) invalid();
   return { pid: filenamePid, sessionId: identifier(raw.sessionId, 512), cwd: canonicalPath(raw.cwd) };
 }

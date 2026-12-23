@@ -36,6 +36,48 @@ test("live Claude metadata resolves one profile for exact or canonical descendan
   } finally { await f.close(); }
 });
 
+test("the reader accepts Claude Code 2.1.357 metadata without exposing the prompt timestamp or skill flag", async () => {
+  const f = await fixture();
+  try {
+    for (const extra of [
+      { promptedAt: 0 },
+      { asksForConvertedSkills: null },
+      { promptedAt: 456, asksForConvertedSkills: null },
+      { promptedAt: 789, asksForConvertedSkills: true }
+    ]) {
+      await f.save(f.record({ version: "2.1.357", ...extra }));
+      const result = await f.reader({ targets: [f.target], roster: f.roster });
+      assert.equal(result.state, "ok");
+      assert.equal(result.partial, false);
+      assert.equal(result.matches.length, 1);
+      assert.equal(result.matches[0].accountId, "account-example");
+      assert.equal(result.matches[0].source, "session-profile");
+      assert(!/promptedAt|asksForConvertedSkills/.test(JSON.stringify(result)));
+    }
+  } finally { await f.close(); }
+});
+
+test("malformed prompt timestamps or skill flags prevent attribution even in a different session", async () => {
+  const f = await fixture();
+  try {
+    await f.save(f.record());
+    for (const extra of [
+      { promptedAt: -1 }, { promptedAt: "123" }, { promptedAt: null }, { promptedAt: {} },
+      { asksForConvertedSkills: 0 }, { asksForConvertedSkills: "false" }, { asksForConvertedSkills: [] }
+    ]) {
+      await f.save(f.record({ pid: 124, sessionId: "another-session", ...extra }), "124.json");
+      const result = await f.reader({ targets: [f.target], roster: f.roster });
+      assert.equal(result.state, "ok");
+      assert.equal(result.partial, true);
+      assert.equal(result.matches.length, 0);
+    }
+    const overflow = JSON.stringify(f.record({ pid: 124, sessionId: "another-session", promptedAt: 1 }))
+      .replace('"promptedAt":1', '"promptedAt":1e999');
+    await f.save(overflow, "124.json");
+    assert.deepEqual(await f.reader({ targets: [f.target], roster: f.roster }), { state: "ok", matches: [], partial: true });
+  } finally { await f.close(); }
+});
+
 test("unrelated cwd is not probed, duplicate target sessions are unknown and profile suffix alone grants no access", async () => {
   const f = await fixture();
   try {

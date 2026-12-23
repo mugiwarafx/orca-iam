@@ -43,7 +43,9 @@ Read-only/query-only prevents SQL data changes. SQLite can still create or use W
 
 After Detect, IAM reads only bounded `sessions/<pid>.json` metadata files beneath known Claude profile homes and the exact system profile. It does not open conversation JSONL, journals or credentials. A candidate must have a unique matching provider session ID, a live PID and a canonical working directory inside the exact catalog workspace. It does not inspect process arguments, environment or executable contents.
 
-The reader refuses symlink roots/files, repeated JSON members, unexpected shape, missing profile evidence and duplicate associations. It bounds profile roots, directory entries and metadata file bytes. PID reuse, inherited credentials and edits to local metadata are still outside the proof supplied by this observation. Account observations are never an authorization boundary.
+IAM recognizes two optional fields seen in Claude Code 2.1.357. `promptedAt` must be a finite, nonnegative number. `asksForConvertedSkills` can be a boolean or `null`. IAM discards both fields after validation. If a session file has an unexpected shape, IAM shows **Account unavailable** for Claude terminals in that scan because it cannot rule out a second match in the unreadable file.
+
+The reader refuses symlink roots/files, repeated JSON members, missing profile evidence and duplicate associations. It bounds profile roots, directory entries and metadata file bytes. PID reuse, inherited credentials and edits to local metadata are still outside the proof supplied by this observation. Account observations are never an authorization boundary.
 
 ## Verification and portability
 
