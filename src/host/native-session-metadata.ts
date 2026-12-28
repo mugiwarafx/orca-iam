@@ -172,6 +172,13 @@ function accountFor(row: Projected, profile: string, home: string | undefined, r
     return roster.managedHomes.some((candidate) => candidate.accountId === accountId && candidate.home === row.launchPath)
       || row.launchPath === join(profile, provider === 'claude' ? 'claude-profiles' : 'codex-accounts', accountId, 'home')
   })
+  // A mismatched profile is deliberately absent from byAccountId. For a
+  // home-only Claude launch accept just its exact, unique reported folder.
+  if (provider === 'claude') {
+    for (const entry of roster.managedHomes) {
+      if (entry.loginMismatch && entry.home === row.launchPath && managedId(entry.accountId)) matches.push(entry.accountId)
+    }
+  }
   return matches.length === 1
     ? { kind: 'managed', accountId: matches[0]!, evidence: 'launch-record', owner }
     : unknownAccount()

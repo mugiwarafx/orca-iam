@@ -7,11 +7,14 @@ export const IDENTITY_ACCOUNT_MAX_COUNT = 100;
 /** A conflicting home can identify a session to warn about, but cannot supply an email. */
 type ManagedHome = Readonly<{ accountId: string; home: string; loginMismatch?: true }>;
 
+export type ConflictEmails = Readonly<{ savedEmail: string; loginEmail: string }>;
+
 /** Private lookup metadata. Never send a roster to a panel or use the selected account as fallback. */
 export type AccountRoster = Readonly<{
   provider: IdentityProvider;
   state: "ready" | "unknown";
   byAccountId: Readonly<Record<string, string>>;
+  signInRequiredIds?: readonly string[];
   managedHomes: readonly ManagedHome[];
   systemEmail: string | null;
   systemHome: string | null;
@@ -165,7 +168,7 @@ function account(provider: IdentityProvider, value: unknown): Account {
     if (Object.hasOwn(raw, "organizationUuid")) nullableId(raw.organizationUuid);
     optionalText(raw, "organizationName", 512, true);
     if (Object.hasOwn(raw, "mismatchedLogin")) {
-      // Orca can find another login in a saved folder. Validate and discard the foreign identity.
+      // A different sign-in can never become the selected or observed identity.
       const login = fields(raw.mismatchedLogin, ["email", "organizationUuid", "organizationName"]);
       emailAddress(login.email);
       nullableId(login.organizationUuid);
@@ -294,6 +297,14 @@ export function validateSelectedIdentity(provider: IdentityProvider, value: unkn
 
 /** Read private profile metadata without resolving or falling back to the active selection. */
 export function parseAccountRosterJson(provider: IdentityProvider, text: string): AccountRoster {
+  return parseRosterResponse(provider, text).roster;
+}
+
+/** Only a reveal request collects the pair. Never put either address on the roster. */
+export function parseRosterResponse(provider: IdentityProvider, text: string, includeConflicts = false): {
+  roster: AccountRoster;
+  conflicts?: ReadonlyMap<string, ConflictEmails>;
+} {
   if (provider !== "claude" && provider !== "codex") throw new Error("Invalid identity provider");
   const empty = (reason: "invalid-output" | "account-ambiguous"): AccountRoster => Object.freeze({
     provider, state: "unknown", byAccountId: Object.freeze(Object.create(null)),
@@ -302,10 +313,12 @@ export function parseAccountRosterJson(provider: IdentityProvider, text: string)
   try {
     // Reuse the strict bounded envelope validation, not its selected-account result.
     const checked = parseSelectedIdentityJson(provider, text);
-    if (checked.reason === "invalid-output" || checked.reason === "account-ambiguous") return empty(checked.reason);
+    if (checked.reason === "invalid-output" || checked.reason === "account-ambiguous") return { roster: empty(checked.reason) };
     const state = (JSON.parse(text) as { result: Record<string, unknown> }).result;
     const byAccountId: Record<string, string> = Object.create(null);
     const managedHomes: ManagedHome[] = [];
+    const signInRequiredIds: string[] = [];
+    const conflicts = includeConflicts && provider === "claude" ? new Map<string, ConflictEmails>() : null;
     for (const value of state.accounts as unknown[]) {
       const row = account(provider, value);
       if (row.runtime !== "host" || row.distro !== null) continue;
@@ -313,11 +326,19 @@ export function parseAccountRosterJson(provider: IdentityProvider, text: string)
       if (row.loginMismatch) {
         if (typeof home === "string" && !row.fallback) {
           managedHomes.push(Object.freeze({ accountId: row.id, home, loginMismatch: true }));
+          if (conflicts) {
+            const login = (value as { mismatchedLogin: { email: string } }).mismatchedLogin;
+            conflicts.set(row.id, Object.freeze({ savedEmail: row.email, loginEmail: emailAddress(login.email) }));
+          }
         }
         continue;
       }
+      if (provider === "claude" && (row.needsSignIn || !row.authenticated)) {
+        signInRequiredIds.push(row.id);
+        continue;
+      }
       byAccountId[row.id] = row.email;
-      if (provider === "claude" && typeof home === "string" && !row.fallback && !row.needsSignIn) {
+      if (provider === "claude" && typeof home === "string" && !row.fallback) {
         managedHomes.push(Object.freeze({ accountId: row.id, home }));
       }
     }
@@ -332,10 +353,12 @@ export function parseAccountRosterJson(provider: IdentityProvider, text: string)
         systemEmail = emailAddress(system.email);
       }
     }
-    return Object.freeze({ provider, state: "ready", byAccountId: Object.freeze(byAccountId),
+    const roster: AccountRoster = Object.freeze({ provider, state: "ready", byAccountId: Object.freeze(byAccountId),
+      ...(signInRequiredIds.length ? { signInRequiredIds: Object.freeze(signInRequiredIds) } : {}),
       managedHomes: Object.freeze(managedHomes), systemEmail, systemHome, reason: "roster-ready" });
+    return conflicts?.size ? { roster, conflicts } : { roster };
   } catch {
-    return empty("invalid-output");
+    return { roster: empty("invalid-output") };
   }
 }
 

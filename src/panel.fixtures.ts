@@ -30,6 +30,18 @@ export const nineAgents = (): AgentInventory => {
   }
 }
 
+export const nativeConflict = (): AgentInventory => {
+  const data = nineAgents()
+  const first = data.snapshot.rows[0]!
+  return {
+    ...data, observations: { [first.key]: { outcome: 'unknown', reason: 'account-unavailable' } },
+    snapshot: { ...data.snapshot, rows: [{
+      ...first, surface: 'native', account: { state: 'profile-conflict', email: null, evidence: null },
+      details: { ...first.details, tabId: 'fixture-native-tab', terminalId: null, accountId: null }
+    }] }
+  }
+}
+
 export const mixedProviders = (): AgentInventory => {
   const inventory = nineAgents()
   const providers = [

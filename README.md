@@ -80,7 +80,9 @@ The panel uses bundled Orca icons for known agents, including Antigravity, Gemin
 | **Last launch** | A native chat's validated saved launch profile matches a current roster entry. |
 | **System profile now** | A native Codex launch recorded the exact default profile. The email describes that profile today. |
 
-**Claude sign-in mismatch** means Orca found a different login in the saved profile for that terminal. IAM withholds both emails. Check the flagged session before continuing. Switching accounts in Orca can restart other sessions.
+**Claude sign-in mismatch** means Orca found a different sign-in in the profile linked to a terminal or native chat. Choose **Show emails** on that row to compare the saved profile with the sign-in Orca reports. **Hide emails** clears them immediately. They also disappear after 15 seconds or when you leave the panel.
+
+**Claude sign-in required** means the saved profile for a native chat needs attention. Check the original account in Orca before sending another message. IAM cannot verify which credentials a running agent uses or intercept a restored conversation.
 
 A red **Policy mismatch** marks a denied provider, an empty allowlist, or a mismatch in a last-launch or session-profile observation. Missing or ambiguous data stays a warning. A system-profile mismatch also stays a warning because it describes current metadata. Matching an observed profile does not prove that the session uses an allowed login. See [account sources and limits](docs/identity-resolution.md).
 
@@ -146,7 +148,7 @@ For suspected data leaks or policy bypasses, follow the [security policy](SECURI
 
 ## Development
 
-Use Node.js 24 or newer and the Orca **1.4.312** CLI. Orca loads TypeScript directly. There is no compilation or bundling step and there are no runtime package dependencies. The selected-account feature currently supports the standard macOS Orca app layout on stable 1.4 releases from 1.4.312, with the host's explicit profile pointer. Other layouts fail without guessing an executable or profile.
+Use Node.js 24 or newer and the Orca CLI **1.4.312** or later. IAM v0.3.5 was tested with Orca **1.4.324** on macOS. Orca loads TypeScript directly. There is no compilation or bundling step and there are no runtime package dependencies. The selected-account feature currently supports the standard macOS Orca app layout on stable 1.4 releases from 1.4.312, with the host's explicit profile pointer. Other layouts fail without guessing an executable or profile.
 
 ```sh
 npm ci --ignore-scripts

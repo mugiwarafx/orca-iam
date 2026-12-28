@@ -3,13 +3,14 @@ import {
   KeyValue, Row, Select, Spinner, Stack, Switch, Text, type PanelContext, type ReadonlyAtom
 } from 'orca'
 import { providerIconPath } from './core/providers'
-import type { IdentityProvider } from './core/identity'
+import type { ConflictEmails, IdentityProvider } from './core/identity'
+import type { ConflictTarget, OpenAgentRow } from './core/agents'
 import type { AgentInventory, CurrentProject, IamStatus, SelectionCheck } from './protocol'
 import { ProjectPolicyEditor, openProjectEditor, resetProjectEditor, invalidateProjectEditor } from './policy-editor'
 
 // Component panels cannot import the JSON manifest. Tests verify this label
 // against the manifest and package versions for every release.
-const VERSION = '0.3.4'
+const VERSION = '0.3.5'
 const showUpdates = atom(false)
 const status = atom<IamStatus | null>(null)
 const unavailable = atom(false)
@@ -31,6 +32,31 @@ const savingPreference = atom(false)
 const preferenceError = atom(false)
 const detectionProject = atom<string | null>(null)
 const agentPage = atom(0)
+type ConflictView = { target: ConflictTarget } & (
+  { state: 'loading' | 'failed' } | { state: 'shown'; emails: ConflictEmails }
+)
+const conflictView = atom<ConflictView | null>(null)
+let hideTimer: ReturnType<typeof setTimeout> | null = null
+function hideEmails(): void {
+  if (hideTimer !== null) clearTimeout(hideTimer)
+  hideTimer = null
+  set(conflictView, null)
+}
+function matchesConflict(row: OpenAgentRow, target: ConflictTarget): boolean {
+  return row.account.state === 'profile-conflict'
+    && row.details.sessionId === target.sessionId && row.details.tabId === target.tabId
+    && row.details.terminalId === target.terminalId
+}
+async function showEmails(row: OpenAgentRow): Promise<void> {
+  const { sessionId, tabId, terminalId } = row.details
+  if (!sessionId || !read(detectionProject) || !isVisible() || read(savingPreference)) return
+  const target = { sessionId, tabId, terminalId }
+  if (!read(inventory)?.snapshot.rows.some((item) => matchesConflict(item, target))) return
+  hideEmails()
+  set(conflictView, { state: 'loading', target })
+  await refreshAgents(true, target)
+}
+
 const PAGE_SIZE = 20
 const POLL_MS = 5_000
 const EVENT_DELAY_MS = 350
@@ -68,6 +94,7 @@ function scheduleRefresh(changed = true): void {
 }
 
 function clearInventory(): void {
+  hideEmails()
   cancelRefresh()
   inventoryController?.abort()
   inventoryController = null
@@ -94,7 +121,7 @@ async function changeAutoDetect(enabled: boolean): Promise<void> {
   }
 }
 
-async function refreshAgents(background = false): Promise<void> {
+async function refreshAgents(background = false, reveal?: ConflictTarget): Promise<void> {
   if (!isVisible() || read(savingPreference)) return
   cancelRefresh()
   inventoryController?.abort()
@@ -104,6 +131,7 @@ async function refreshAgents(background = false): Promise<void> {
   const previous = background ? read(inventory) : null
   lastRefresh = Date.now()
   if (!previous) {
+    hideEmails()
     set(inventory, null)
     set(loadingAgents, true)
     set(agentError, false)
@@ -117,20 +145,24 @@ async function refreshAgents(background = false): Promise<void> {
       if (cancelled()) return
       set(autoDetect, enabled === true)
     }
-    const scan = (projectId: string | null) => plugin.request('iam.agents.list',
-      projectId ? { detectAccounts: true, expectedProjectId: projectId } : { detectAccounts: false }, options)
-    let result = await scan(expected)
+    const scan = (projectId: string | null) => plugin.request('iam.agents.list', projectId
+      ? { detectAccounts: true, expectedProjectId: projectId, ...(reveal && { revealConflict: reveal }) }
+      : { detectAccounts: false }, options)
+    let reply = await scan(expected)
     if (cancelled()) return
     // Discover the focused local project without profiles. The worker must
     // confirm that exact project again before doing any private reads.
-    if (!expected && read(autoDetect) && !result.error && result.snapshot.state === 'ready' && result.snapshot.projectId) {
-      expected = result.snapshot.projectId
+    if (!expected && read(autoDetect) && !reply.error && reply.snapshot.state === 'ready' && reply.snapshot.projectId) {
+      expected = reply.snapshot.projectId
       set(detectionProject, expected)
-      result = await scan(expected)
+      reply = await scan(expected)
       if (cancelled()) return
     }
+    // The reveal never becomes part of the inventory or subsequent poll requests.
+    const { revealedConflict: pair, ...result } = reply
     if (expected && (result.error || result.snapshot.state !== 'ready'
       || result.snapshot.projectId !== expected || result.detection === 'unsupported')) {
+      hideEmails()
       set(detectionProject, null)
       if (result.error === 'stale' || (result.snapshot.projectId && result.snapshot.projectId !== expected)) {
         set(inventory, null)
@@ -142,13 +174,26 @@ async function refreshAgents(background = false): Promise<void> {
     // Compare the bounded JSON reply locally. Identical snapshots must not
     // rebuild the whole component tree or disturb an expanded details section.
     if (!previous || JSON.stringify(previous) !== JSON.stringify(result)) {
+      if (!reveal) hideEmails()
       const sameProject = previous?.snapshot.projectId === result.snapshot.projectId
       const lastPage = Math.max(0, Math.ceil(result.snapshot.rows.length / PAGE_SIZE) - 1)
       set(agentPage, sameProject ? Math.min(read(agentPage), lastPage) : 0)
       set(inventory, result)
     }
+    if (reveal && read(conflictView)?.state === 'loading') {
+      const start = read(agentPage) * PAGE_SIZE
+      const row = result.snapshot.rows.slice(start, start + PAGE_SIZE).find((item) => matchesConflict(item, reveal))
+      if (!row) hideEmails()
+      else {
+        set(conflictView, pair && pair.key === row.key
+          ? { state: 'shown', target: reveal, emails: pair }
+          : { state: 'failed', target: reveal })
+        hideTimer = setTimeout(hideEmails, 15_000)
+      }
+    }
   } catch {
     if (!controller.signal.aborted) {
+      hideEmails()
       set(inventory, null)
       set(agentError, true)
       set(detectionProject, null)
@@ -229,7 +274,8 @@ export function setup(ctx: PanelContext): () => void {
   ctx.subscriptions.push(plugin.on('iam.selection.invalidated', clearSelection))
   ctx.subscriptions.push(plugin.on('iam.policy.invalidated', invalidateProjectEditor))
   ctx.subscriptions.push(plugin.on('iam.agents.invalidated', ({ scope }) => {
-    if (scope === 'workspace') return
+    // The worker can invalidate focus before the panel sees workspace.changed.
+    if (scope === 'workspace') { hideEmails(); return }
     if (scope === 'preference') set(detectionProject, null)
     clearInventory()
     scheduleRefresh()
@@ -286,7 +332,11 @@ export default function Panel() {
   const project = read(currentProject)
   const selection = read(selectionCheck)
   const agents = read(inventory)
+  const view = read(conflictView)
   const page = read(agentPage)
+  const unlinked = agents?.snapshot.unlinkedStatuses ?? 0
+  const unlinkedMessage = unlinked === 1 ? '1 unlinked agent status is outside the terminal list.'
+    : `${unlinked} unlinked agent statuses are outside the terminal list.`
   const rows = agents?.snapshot.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) ?? []
   const mark = env.theme.colorScheme === 'light'
     ? 'assets/brand/iam-icona-blanc.png' : 'assets/brand/iam-icona-negre.png'
@@ -324,7 +374,9 @@ export default function Panel() {
         <ProjectPolicyEditor />
         <Stack gap="sm">
           <Row justify="between" align="center" wrap>
-            <Heading level={2}>{agents?.snapshot.state === 'ready' ? `${agents.snapshot.rows.length} agents` : 'Project agents'}</Heading>
+            <Heading level={2}>{agents?.snapshot.state === 'ready'
+              ? agents.snapshot.rows.length === 1 ? '1 agent' : `${agents.snapshot.rows.length} agents`
+              : 'Project agents'}</Heading>
             <Button variant="ghost" size="sm" icon="refresh" disabled={read(loadingAgents)} onPress={() => refreshAgents()}>Refresh agents</Button>
           </Row>
           <Text muted size="sm">{agents?.snapshot.state === 'ready'
@@ -352,7 +404,7 @@ export default function Panel() {
             <Stack gap="sm">
               {rows.some((agent) => agent.account.state === 'profile-conflict') && (
                 <Callout tone="warning" title="Check Claude accounts">
-                  Orca found a different login in a saved profile. Verify the flagged sessions before continuing. Switching accounts can restart other sessions.
+                  Orca found a different login in a saved profile. Check the flagged account before sending another message.
                 </Callout>
               )}
               {rows.map((agent) => {
@@ -363,8 +415,10 @@ export default function Panel() {
                 const flag = agents.observations[agent.key]
                 const violation = flag?.outcome === 'violation'
                 const conflict = agent.account.state === 'profile-conflict'
+                const signInRequired = agent.account.state === 'sign-in-required'
+                const detail = view && matchesConflict(agent, view.target) ? view : null
                 const warn = agents.detection !== 'not-requested' && agent.account.state !== 'unsupported'
-                  && (conflict || agent.account.state === 'unavailable' || !flag || flag.outcome === 'unknown')
+                  && (conflict || signInRequired || agent.account.state === 'unavailable' || !flag || flag.outcome === 'unknown')
                 const systemDiffers = flag?.reason === 'system-profile-now-mismatch'
                 return (
                   <Box key={agent.key} direction="row" gap="sm" align="center" padding="xs" background={violation ? 'danger' : agent.currentWorkspace ? 'muted' : 'none'} radius="sm">
@@ -378,23 +432,46 @@ export default function Panel() {
                         ? `${agent.account.email}${evidence ? ` · ${evidence}` : ''}`
                         : agents.detection === 'not-requested' ? `${agent.providerLabel} · Not checked`
                         : conflict ? 'Claude sign-in mismatch'
+                        : signInRequired ? 'Claude sign-in required'
                         : agent.account.state === 'unsupported' ? `${agent.providerLabel} · No account detection` : 'Account unavailable'}</Text>
+                      {conflict && agents.detection !== 'not-requested' && (
+                        <Stack gap="xs">
+                          {detail?.state === 'shown' && <Stack gap="none">
+                            <Text muted size="xs">Saved profile</Text>
+                            <Text size="xs">{detail.emails.savedEmail}</Text>
+                            <Text muted size="xs">Sign-in reported by Orca</Text>
+                            <Text size="xs">{detail.emails.loginEmail}</Text>
+                            <Text muted size="xs">The account in use is unverified.</Text>
+                          </Stack>}
+                          {detail?.state === 'failed' && <Text tone="warning" size="xs">Could not verify both emails. Try again.</Text>}
+                          <Row>
+                            <Button size="xs" variant="outline" disabled={detail?.state === 'loading'}
+                              tooltip={detail?.state === 'shown' ? 'Hide both emails' : 'Show the two profile emails for 15 seconds'}
+                              onPress={() => detail?.state === 'shown' ? hideEmails() : showEmails(agent)}>
+                              {detail?.state === 'shown' ? 'Hide emails' : detail?.state === 'loading' ? 'Checking…' : 'Show emails'}
+                            </Button>
+                          </Row>
+                        </Stack>
+                      )}
                     </Box>
                   </Box>
                 )
               })}
               {agents.snapshot.rows.length > PAGE_SIZE && <Row justify="between" align="center">
-                <Button variant="ghost" size="sm" disabled={page === 0} onPress={() => set(agentPage, page - 1)}>Previous agents</Button>
+                <Button variant="ghost" size="sm" disabled={page === 0} onPress={() => { hideEmails(); set(agentPage, page - 1) }}>Previous agents</Button>
                 <Text muted size="xs">{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, agents.snapshot.rows.length)} of {agents.snapshot.rows.length}</Text>
-                <Button variant="ghost" size="sm" disabled={(page + 1) * PAGE_SIZE >= agents.snapshot.rows.length} onPress={() => set(agentPage, page + 1)}>Next agents</Button>
+                <Button variant="ghost" size="sm" disabled={(page + 1) * PAGE_SIZE >= agents.snapshot.rows.length} onPress={() => { hideEmails(); set(agentPage, page + 1) }}>Next agents</Button>
               </Row>}
               <Collapsible title="Agent details">
                 <Stack gap="md">
                   <Text muted size="sm">Account labels describe local observations, not live authentication proof. Highlighted rows belong to the current workspace; an exact active tab may be unavailable.</Text>
-                  {(agents.snapshot.unlinkedStatuses ?? 0) > 0 && <Text muted size="sm">{agents.snapshot.unlinkedStatuses} unlinked agent statuses are outside the terminal list.</Text>}
+                  {unlinked > 0 && <Text muted size="sm">{unlinkedMessage}</Text>}
                   {rows.map((agent) => <Stack key={agent.key} gap="xs">
                     <Text weight="medium">{agent.title}</Text>
-                    <Text size="sm">Email: {agent.account.email ?? 'Unavailable'}</Text>
+                    <Text size="sm">{agent.account.state === 'profile-conflict'
+                      ? 'The account in use is unverified.'
+                      : agent.account.state === 'sign-in-required' ? 'Sign in to the original Claude profile in Orca before continuing.'
+                      : `Email: ${agent.account.email ?? 'Unavailable'}`}</Text>
                     <Text muted size="sm">Evidence: {agent.account.state === 'profile-conflict' ? 'Saved profile and login differ'
                       : agent.account.evidence === 'last-launch' ? 'Last launch'
                       : agent.account.evidence === 'system-profile-now' ? 'System profile now'
@@ -417,8 +494,8 @@ export default function Panel() {
           ) : agents && !read(loadingAgents) ? (
             <Stack gap="sm">
               <EmptyState title="No open agents found" description="Open an agent in this local project. Some hosts may not expose native chat tabs." />
-              {(agents.snapshot.unlinkedStatuses ?? 0) > 0 && <Collapsible title="Agent details">
-                <Text muted size="sm">{agents.snapshot.unlinkedStatuses} unlinked agent statuses are outside the terminal list.</Text>
+              {unlinked > 0 && <Collapsible title="Agent details">
+                <Text muted size="sm">{unlinkedMessage}</Text>
               </Collapsible>}
             </Stack>
           ) : null}

@@ -10,9 +10,10 @@ const policy = { version: 1, mode: 'enforce', projects: [{ projectId: PROJECT, p
 const roster: AccountRoster = { provider: 'claude', state: 'ready', byAccountId: { 'fixture-account': 'other@example.invalid' },
   managedHomes: [], systemEmail: null, systemHome: null, reason: 'roster-ready' }
 
-async function start() {
+async function start(conflicting = false) {
   let rosterReads = 0
   let nativeReads = 0
+  const privateReads: boolean[] = []
   const host = mockHost({ settings: { policy: JSON.stringify(policy) }, results: {
     'workspace.readContext': context,
     'workspace.list': { workspaces: [workspace], truncated: false },
@@ -26,11 +27,56 @@ async function start() {
         account: options?.includeAccounts ? { kind: 'managed', accountId: 'fixture-account', evidence: 'launch-record', owner: 'live' }
           : { kind: 'unknown', accountId: null, evidence: 'none', owner: 'unknown' } }], truncated: false }
     },
-    readRoster: async () => { rosterReads += 1; return { state: 'ok', roster } },
+    readRoster: async (_provider, options) => {
+      rosterReads += 1
+      privateReads.push(options?.includeConflicts === true)
+      if (!conflicting) return { state: 'ok', roster }
+      return { state: 'ok', roster: { ...roster, byAccountId: {},
+        managedHomes: [{ accountId: 'fixture-account', home: '/fixture/managed', loginMismatch: true }] },
+        conflicts: options?.includeConflicts ? new Map([
+          ['fixture-account', { savedEmail: 'saved@example.invalid', loginEmail: 'signin@example.invalid' }],
+          ['other-account', { savedEmail: 'hidden@example.invalid', loginEmail: 'unrelated@example.invalid' }]
+        ]) : undefined }
+    },
     readClaudeProfiles: async () => ({ state: 'ok', matches: [{ workspaceId: WORKSPACE, terminalId: 'fixture-terminal', sessionId: 'fixture-session', provider: 'claude', email: 'other@example.invalid', accountId: 'fixture-account', source: 'session-profile' }], partial: false })
   }) }, { host })
-  return { worker, host, reads: () => ({ rosterReads, nativeReads }) }
+  return { worker, host, reads: () => ({ rosterReads, nativeReads }), privateReads }
 }
+
+test('only the exact flagged native chat can reveal a pair with a fresh scoped account read', async () => {
+  const { worker, host, privateReads } = await start(true)
+  const scope = { detectAccounts: true, expectedProjectId: PROJECT }
+  const target = { sessionId: 'fixture-native-session', tabId: 'fixture-tab', terminalId: null }
+  const reveal = { ...scope, revealConflict: target }
+  const caller = { panel: 'status' }
+  try {
+    for (const input of [{ ...reveal, detectAccounts: false }, { ...reveal, revealConflict: { ...target, accountId: 'other-account' } },
+      { ...reveal, revealConflict: { ...target, terminalId: 'fixture-terminal' } }, { detectAccounts: true, revealConflict: target }]) {
+      assert.equal((await worker.request('iam.agents.list', input, caller)).error, 'invalid-request')
+    }
+    assert.equal((await worker.request('iam.agents.list', reveal, { panel: 'other' })).error, 'invalid-request')
+    assert.equal((await worker.request('iam.agents.list', { ...reveal, expectedProjectId: 'different-project' }, caller)).error, 'stale')
+    assert.deepEqual(privateReads, [])
+    const scan = await worker.request('iam.agents.list', scope, caller)
+    const row = scan.snapshot.rows.find(item => item.surface === 'native')!
+    assert.equal(row.account.state, 'profile-conflict')
+    assert.equal(row.details.accountId, null)
+    assert.equal(scan.observations[row.key]?.outcome, 'unknown')
+    assert.equal(JSON.stringify(scan).includes('@'), false)
+    const { revealedConflict, ...again } = await worker.request('iam.agents.list', reveal, caller)
+    assert.deepEqual(revealedConflict, { key: row.key, savedEmail: 'saved@example.invalid', loginEmail: 'signin@example.invalid' })
+    assert.deepEqual(again, scan)
+    assert.deepEqual(privateReads, [false, true])
+    const stale = await worker.request('iam.agents.list', { ...reveal, revealConflict: { ...target, sessionId: 'replaced-session' } }, caller)
+    assert.equal(stale.revealedConflict, undefined)
+    assert.deepEqual(await worker.request('iam.agents.list', scope, caller), scan)
+    assert.deepEqual(privateReads, [false, true, true, false])
+    assert.equal(host.callsOf('settings.set').length, 0)
+    assert.equal(JSON.stringify([worker.posts, worker.logs, await worker.request('iam.status')]).includes('@'), false)
+    await worker.hooks.fire('agent.launch.before', { agent: 'claude', workspaceId: WORKSPACE, workspaceKind: 'folder', command: 'claude', env: {} })
+    assert.deepEqual((await worker.request('iam.status')).latest, { effect: 'deny', reason: 'identity-unverified' })
+  } finally { await worker.deactivate() }
+})
 
 test('baseline includes native titles without account queries; explicit detection marks observed violations', async () => {
   const { worker, reads } = await start()
