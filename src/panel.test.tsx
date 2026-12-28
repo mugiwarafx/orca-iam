@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { mock } from 'node:test'
 import { afterEach, assert, hostError, mockHost as mockHostBase, mount as mountBase, test, type TestPanel, type MockHostOptions, type MountOptions } from 'orca/testing'
-import type { IamStatus, SelectionCheck } from './protocol'
+import type { AgentInventoryReply, IamStatus, SelectionCheck } from './protocol'
 import * as panelModule from './panel'
-import { emptyAgents, nineAgents } from './panel.fixtures.ts'
+import { emptyAgents, nativeConflict, nineAgents } from './panel.fixtures.ts'
 
 const mockHost = (options: MockHostOptions = {}) => mockHostBase({ ...options,
   requests: { 'iam.agents.list': emptyAgents, ...options.requests } })
@@ -344,6 +344,119 @@ const advance = async (ms: number) => {
   mock.timers.tick(ms)
   await panel!.settled()
 }
+
+test('a native conflict is amber by default and only a click reveals both addresses for 15 seconds', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    const data = nativeConflict()
+    const revealedConflict = { key: 'agent-1', savedEmail: 'saved@example.invalid', loginEmail: 'signin@example.invalid' }
+    const reveals: unknown[] = []
+    panel = await mountBase(panelModule, { host: mockHost({ settings: { autoDetectAccounts: true }, requests: {
+      'iam.status': audit,
+      'iam.agents.list': (input) => {
+        if (!input.revealConflict) return data
+        reveals.push(input)
+        return { ...data, revealedConflict }
+      }
+    } }) })
+    const hidden = () => assert.equal(JSON.stringify(panel!.tree()).includes('@example.invalid'), false)
+    assert.ok(panel.find({ type: 'Heading', text: '1 agent' }))
+    assert.equal(panel.find({ type: 'Text', text: 'Claude sign-in mismatch' })?.props.tone, 'warning')
+    hidden()
+    await advance(5000)
+    assert.equal(reveals.length, 0)
+    await panel.press({ text: 'Show emails' })
+    assert.deepEqual(reveals, [{ detectAccounts: true, expectedProjectId: 'repo-fixture-project',
+      revealConflict: { sessionId: 'fixture-session-1', tabId: 'fixture-native-tab', terminalId: null } }])
+    for (const text of ['Saved profile', 'Sign-in reported by Orca', revealedConflict.savedEmail, revealedConflict.loginEmail]) {
+      assert.ok(panel.find({ text }))
+    }
+    await advance(5000)
+    await advance(5000)
+    await advance(4999)
+    assert.ok(panel.find({ text: 'Hide emails' }))
+    assert.equal(reveals.length, 1)
+    await advance(1)
+    hidden()
+    await panel.press({ text: 'Show emails' })
+    await panel.press({ text: 'Hide emails' })
+    hidden()
+    await panel.press({ text: 'Show emails' })
+    await panel.setVisible(false)
+    hidden()
+    await panel.setVisible(true)
+    hidden()
+    await panel.press({ text: 'Show emails' })
+    await panel.post('iam.agents.invalidated', { scope: 'workspace' })
+    hidden()
+    assert.deepEqual(panel.errors, [])
+  } finally { mock.timers.reset() }
+})
+
+test('a delayed private reply cannot reveal a pair after the panel closes', async () => {
+  const data = nativeConflict()
+  let finish!: (reply: AgentInventoryReply) => void
+  let requested!: () => void
+  const pending = new Promise<AgentInventoryReply>(resolve => { finish = resolve })
+  const started = new Promise<void>(resolve => { requested = resolve })
+  panel = await mountBase(panelModule, { host: mockHost({ settings: { autoDetectAccounts: true }, requests: {
+    'iam.status': audit,
+    'iam.agents.list': input => {
+      if (!input.revealConflict) return data
+      requested()
+      return pending
+    }
+  } }) })
+  const click = panel.press({ text: 'Show emails' })
+  await started
+  const hiding = panel.setVisible(false)
+  await Promise.resolve()
+  finish({ ...data, revealedConflict: { key: 'agent-1', savedEmail: 'saved@example.invalid', loginEmail: 'other@example.invalid' } })
+  await Promise.all([click, hiding])
+  assert.equal(JSON.stringify(panel.tree()).includes('@example.invalid'), false)
+  await panel.setVisible(true)
+  assert.equal(JSON.stringify(panel.tree()).includes('@example.invalid'), false)
+  assert.ok(panel.find({ text: 'Show emails' }))
+  assert.deepEqual(panel.errors, [])
+})
+
+test('a signed-out native profile warns without presenting a saved address or an email control', async () => {
+  const data = nativeConflict()
+  const first = data.snapshot.rows[0]!
+  data.snapshot = { ...data.snapshot, rows: [{ ...first, account: { state: 'sign-in-required', email: null, evidence: null } }] }
+  data.observations = { [first.key]: { outcome: 'unrestricted', reason: 'no-rules' } }
+  panel = await mountBase(panelModule, { host: mockHost({ settings: { autoDetectAccounts: true }, requests: {
+    'iam.status': audit, 'iam.agents.list': data
+  } }) })
+  assert.equal(panel.find({ type: 'Text', text: 'Claude sign-in required' })?.props.tone, 'warning')
+  assert.equal(panel.find({ text: 'Show emails' }), null)
+  assert.equal(panel.find({ text: 'Policy mismatch' }), null)
+  assert.deepEqual(panel.errors, [])
+})
+
+test('a stale or unrelated pair never appears on a reused agent row', async () => {
+  const data = nativeConflict()
+  let replaced = false
+  panel = await mountBase(panelModule, { host: mockHost({ settings: { autoDetectAccounts: true }, requests: {
+    'iam.status': audit,
+    'iam.agents.list': (input) => {
+      if (!input.revealConflict) return data
+      const first = data.snapshot.rows[0]!
+      const snapshot = replaced ? { ...data.snapshot, rows: [{ ...first, details: { ...first.details, sessionId: 'new-session' } }] } : data.snapshot
+      return { ...data, snapshot, revealedConflict: {
+        key: replaced ? first.key : 'agent-2', savedEmail: 'other@example.invalid', loginEmail: 'hidden@example.invalid'
+      } }
+    }
+  } }) })
+  await panel.press({ text: 'Show emails' })
+  assert.ok(panel.find({ text: /Could not verify both emails/ }))
+  assert.equal(JSON.stringify(panel.tree()).includes('@example.invalid'), false)
+  replaced = true
+  await panel.press({ text: 'Show emails' })
+  assert.equal(panel.find({ text: 'Hide emails' }), null)
+  assert.equal(JSON.stringify(panel.tree()).includes('@example.invalid'), false)
+  assert.deepEqual(panel.errors, [])
+})
 
 test('visible polling catches silent title changes, checks only opted-in accounts and stops on hide', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] })

@@ -1,5 +1,5 @@
 import type { IdentityProvider, SelectedIdentity, SelectionComparison } from './core/identity'
-import type { OpenAgentSnapshot, compareAgentObservation } from './core/agents'
+import type { ConflictTarget, OpenAgentSnapshot, compareAgentObservation, revealConflict } from './core/agents'
 
 // Shared status contains only fixed diagnostics and counts. Account selectors are
 // returned solely to the requesting panel by the explicit private selection check.
@@ -44,6 +44,8 @@ export type AgentInventory = {
   omittedRows: number
 }
 
+export type AgentInventoryReply = AgentInventory & { revealedConflict?: ReturnType<typeof revealConflict> }
+
 export type ProjectPolicyView = {
   state: 'ready'
   projectName: string
@@ -62,7 +64,10 @@ declare module 'orca' {
     'iam.current-project': { input: undefined; output: CurrentProject }
     'iam.selection.check': { input: { provider: IdentityProvider }; output: SelectionCheck }
     'iam.auto-detect.set': { input: boolean; output: { saved: boolean } }
-    'iam.agents.list': { input: { detectAccounts: boolean; expectedProjectId?: string }; output: AgentInventory }
+    'iam.agents.list': {
+      input: { detectAccounts: boolean; expectedProjectId?: string; revealConflict?: ConflictTarget }
+      output: AgentInventoryReply
+    }
     'iam.policy.read': { input: undefined; output: ProjectPolicyView }
     'iam.policy.validate': { input: { version: string; providersJson: string }; output: ProjectPolicyValidation }
     'iam.policy.save': { input: { version: string; providersJson: string; validationToken: string }; output: ProjectPolicySave }

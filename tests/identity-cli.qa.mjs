@@ -5,7 +5,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { buildCliEnvironment, runAccountList } from '../src/host/orca-account-cli.ts';
+import { buildCliEnvironment, runAccountList, runAccountRoster } from '../src/host/orca-account-cli.ts';
 import { IDENTITY_JSON_MAX_BYTES } from '../src/core/identity.ts';
 
 const marker = 'IAM_V2_SYNTHETIC_PRIVATE_CANARY_72af';
@@ -139,6 +139,29 @@ test('real subprocess path uses exact provider arguments, handles spaces without
       await assertGone(observed.pid);
     } finally { rmSync(input.root, { recursive: true, force: true }); }
   }
+});
+
+test('a profile mismatch only yields a pair to an explicit private roster request', async () => {
+  const response = envelope();
+  const row = response.result.accounts[0];
+  row.needsSignIn = true;
+  row.mismatchedLogin = { email: 'Alt@Example.org', organizationUuid: null, organizationName: marker };
+  const input = fixture(quietProgram(JSON.stringify(response)));
+  try {
+    const automatic = await runAccountRoster('claude', launch(input));
+    assert.equal(automatic.state, 'ok');
+    assert.equal(automatic.conflicts, undefined);
+    assert.doesNotMatch(JSON.stringify(automatic), /@example\.org/i);
+    const requested = await runAccountRoster('claude', launch(input), undefined, true);
+    assert.deepEqual(requested.roster, automatic.roster);
+    assert.deepEqual([...requested.conflicts], [[row.id, {
+      savedEmail: 'engineer@example.org', loginEmail: 'alt@example.org'
+    }]]);
+    assert.deepEqual(readFileSync(input.argv, 'utf8').trim().split('\n'), ['account', 'list', '--agent', 'claude', '--json']);
+    const selected = await runAccountList('claude', launch(input));
+    assert.equal(selected.selection.reason, 'sign-in-required');
+    assertPrivate(selected);
+  } finally { rmSync(input.root, { recursive: true, force: true }); }
 });
 
 test('official system sign-in status does not invalidate a different usable managed selection', async () => {

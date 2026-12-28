@@ -2,15 +2,18 @@
 import type { OrcaWorkerApi, PluginHooks } from 'orca/worker'
 import { evaluate, parsePolicyJson, type Policy } from './core/policy'
 import { compareSelectedIdentity, validateSelectedIdentity, type IdentityProvider } from './core/identity'
-import { projectOpenAgents, compareAgentObservation, OPEN_AGENT_WORKSPACE_LIMIT, type SessionProfileMatch } from './core/agents'
-import type { AccountRoster } from './core/identity'
+import {
+  projectOpenAgents, compareAgentObservation, parseConflictTarget, revealConflict,
+  OPEN_AGENT_WORKSPACE_LIMIT, type SessionProfileMatch
+} from './core/agents'
+import type { AccountRoster, ConflictEmails } from './core/identity'
 import {
   readLocalSelectedIdentity, readLocalAccountRoster, type IdentityReader, type AccountRosterReader
 } from './host/orca-account-cli'
 import { readNativeSessionMetadata, type NativeMetadataReader } from './host/native-session-metadata'
 import { readClaudeSessionProfiles } from './host/claude-sessions'
 import { registerProjectPolicyEditor } from './policy-editor-worker'
-import type { AgentInventory, CurrentProject, IamStatus, SafeDecision, SelectionCheck } from './protocol'
+import type { AgentInventory, AgentInventoryReply, CurrentProject, IamStatus, SafeDecision, SelectionCheck } from './protocol'
 
 const INVALID_POLICY = 'IAM could not validate the Policy JSON setting. Fix it before launching an agent.'
 const UNAVAILABLE_SCOPE = 'IAM could not verify the launch project. Try again after the host is available.'
@@ -313,7 +316,7 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
     return { saved: true }
   })
 
-  orca.panels.handle('iam.agents.list', async (input, caller): Promise<AgentInventory> => {
+  orca.panels.handle('iam.agents.list', async (input, caller): Promise<AgentInventoryReply> => {
     const empty = (error: AgentInventory['error']): AgentInventory => ({
       snapshot: projectOpenAgents({ context: null, workspaces: null, batches: [] }),
       detection: 'not-requested', native: 'unavailable', error, observations: {}, omittedRows: 0
@@ -322,7 +325,10 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
       ? Object.getOwnPropertyDescriptors(input) : null
     const detect = fields?.detectAccounts && 'value' in fields.detectAccounts ? fields.detectAccounts.value : null
     const expected = fields?.expectedProjectId && 'value' in fields.expectedProjectId ? fields.expectedProjectId.value : undefined
-    if (!fields || Reflect.ownKeys(fields).some((key) => key !== 'detectAccounts' && key !== 'expectedProjectId') || !fields.detectAccounts?.enumerable
+    const reveal = fields?.revealConflict?.enumerable && 'value' in fields.revealConflict
+      ? parseConflictTarget(fields.revealConflict.value) : null
+    if (!fields || Reflect.ownKeys(fields).some((key) => key !== 'detectAccounts' && key !== 'expectedProjectId' && key !== 'revealConflict')
+      || !fields.detectAccounts?.enumerable || (fields.revealConflict && (!detect || !reveal))
       || typeof detect !== 'boolean' || caller.panel.surface !== 'panel' || caller.panel.contributionId !== 'status') {
       return empty('invalid-request')
     }
@@ -382,15 +388,20 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
       if (stale()) return empty('stale')
       let nativeRows = native.state === 'ok' ? native.rows : []
       const rosters: AccountRoster[] = []
+      let conflicts: ReadonlyMap<string, ConflictEmails> | undefined
       let detection: AgentInventory['detection'] = detect ? 'ready' : 'not-requested'
       if (detect) {
         const providers = new Set<IdentityProvider>()
         if (terminalClaude.length) providers.add('claude')
         for (const row of nativeRows) if (row.provider === 'claude' || row.provider === 'codex') providers.add(row.provider)
-        const results = await Promise.all([...providers].map((provider) => readers.readRoster(provider, { signal: controller.signal })))
+        const results = await Promise.all([...providers].map((provider) => readers.readRoster(provider, {
+          signal: controller.signal, includeConflicts: !!reveal && provider === 'claude'
+        })))
         for (const result of results) {
-          if (result.state === 'ok' && result.roster.state === 'ready') rosters.push(result.roster)
-          else detection = 'partial'
+          if (result.state === 'ok' && result.roster.state === 'ready') {
+            rosters.push(result.roster)
+            if (reveal && result.roster.provider === 'claude') conflicts = result.conflicts
+          } else detection = 'partial'
         }
         if (stale()) return empty('stale')
         if (native.state === 'ok') {
@@ -441,6 +452,15 @@ function activateWorker(orca: OrcaWorkerApi, readIdentity: IdentityReader, reade
         const rows = snapshot.rows.slice(0, count)
         result = { ...result, snapshot: { ...snapshot, rows, partial: true }, omittedRows: snapshot.rows.length - count,
           observations: Object.fromEntries(rows.filter((row) => observations[row.key]).map((row) => [row.key, observations[row.key]!])) }
+      }
+      // A one-shot reveal is bound to a freshly checked, still-visible session.
+      // Never add it to the snapshot, policy inputs, worker state or status events.
+      if (reveal && conflicts && snapshot.projectId === expected) {
+        const pair = revealConflict(reveal, result.snapshot, nativeRows, sessionProfiles, conflicts)
+        if (pair) {
+          const reply = { ...result, revealedConflict: pair }
+          if (bytes(reply) <= 262_080) return reply
+        }
       }
       return result
     } catch { return empty(stale() ? 'stale' : 'unavailable') }

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { readNativeSessionMetadataAt } from '../src/host/native-session-metadata.ts';
-import { parseAccountRosterJson } from '../src/core/identity.ts';
-import { projectOpenAgents, compareAgentObservation } from '../src/core/agents.ts';
+import { parseAccountRosterJson, parseRosterResponse } from '../src/core/identity.ts';
+import { projectOpenAgents, compareAgentObservation, revealConflict } from '../src/core/agents.ts';
 import { parsePolicy, evaluate } from '../src/core/policy.ts';
 
 const quote = (value) => "'" + value.replace(/'/g, "''") + "'";
@@ -103,6 +103,69 @@ test('native acquired receipts match their session, scope and live lease or reta
     assert.deepEqual(rows.get('saved').account, { kind: 'managed', accountId: 'managed-native-a', evidence: 'acquired-receipt', owner: 'saved' });
     for (const [name] of mismatches) assert.equal(rows.get(name)?.account.kind, 'unknown', name);
     assert(!JSON.stringify(result).includes(marker));
+  } finally { rmSync(input.root, { recursive: true, force: true }); }
+});
+
+test('a restored Claude chat warns for a mismatched profile without substituting the active login', async () => {
+  const input = fixture('folder');
+  try {
+    const original = input.record('restored');
+    const home = original.acquiredAccount.recipe.home;
+    input.add(original);
+    const older = input.record('home-only');
+    delete older.acquiredAccount;
+    delete older.launchedAccount.accountId;
+    input.add(older);
+    const invalid = input.record('invalid');
+    invalid.acquiredAccount.scope += '-another-workspace';
+    input.add(invalid);
+    const saved = { id: 'managed-native-a', home, email: 'saved@example.invalid',
+      authMethod: 'subscription-oauth', createdAt: 1, updatedAt: 2, lastAuthenticatedAt: 3 };
+    const current = { ...saved, id: 'other', email: 'different@example.invalid', home: join(input.profilePath, 'other') };
+    const conflict = { ...saved, needsSignIn: true, mismatchedLogin: {
+      email: current.email, organizationUuid: null, organizationName: marker
+    } };
+    const scan = async (first, second = current) => {
+      const { roster, conflicts } = parseRosterResponse('claude', JSON.stringify({ id: 'fixture-roster', ok: true,
+        _meta: { runtimeId: 'fixture-runtime' }, result: { activeAccountId: second.id, accounts: [first, second] } }), true);
+      const native = await read(input, { includeAccounts: true, rosters: [roster] });
+      assert.equal(native.state, 'ok');
+      const snapshot = projectOpenAgents({
+        context: { workspaceId: input.target.workspaceId, branch: null, displayName: 'Synthetic workspace', terminals: [] },
+        workspaces: { workspaces: [{ id: input.target.workspaceId, projectId: input.target.projectId, name: 'Synthetic workspace',
+          kind: input.target.kind, path: input.target.path, branch: null, hostId: 'local' }], truncated: false },
+        batches: [{ workspaceId: input.target.workspaceId, agents: { agents: [] }, terminals: { terminals: [], truncated: false } }],
+        nativeRows: native.rows, rosters: [roster],
+      });
+      const get = sessionId => snapshot.rows.find(row => row.details.sessionId === sessionId);
+      const pair = sessionId => revealConflict({ sessionId, tabId: 'tab-' + sessionId, terminalId: null },
+        snapshot, native.rows, [], conflicts ?? new Map());
+      return { snapshot, get, pair };
+    };
+    const flagged = await scan(conflict);
+    assert.doesNotMatch(JSON.stringify(flagged.snapshot), /@example|managed-native-a|claude-profiles/);
+    for (const id of ['restored', 'home-only']) {
+      assert.equal(flagged.get(id).account.state, 'profile-conflict');
+      assert.deepEqual(flagged.pair(id), { key: flagged.get(id).key, savedEmail: saved.email, loginEmail: current.email });
+    }
+    assert.equal(flagged.get('invalid').account.state, 'unavailable');
+    assert.equal(flagged.pair('invalid'), null);
+    const ambiguous = await scan(conflict, { ...current, home });
+    assert.equal(ambiguous.get('home-only').account.state, 'unavailable');
+    assert.equal(ambiguous.pair('home-only'), null);
+    const expired = await scan({ ...saved, needsSignIn: true });
+    const waiting = expired.get('restored');
+    assert.deepEqual(waiting.account, { state: 'sign-in-required', email: null, evidence: null });
+    assert.equal(waiting.details.accountId, null);
+    assert.equal(expired.pair('restored'), null);
+    assert.doesNotMatch(JSON.stringify(expired.snapshot), /@example|managed-native-a|claude-profiles/);
+    const restricted = parsePolicy({ version: 1, mode: 'enforce', projects: [{ projectId: input.target.projectId,
+      providers: [{ provider: 'claude', accounts: [{ email: saved.email }] }] }] });
+    assert.deepEqual(compareAgentObservation(restricted, { projectId: input.target.projectId, provider: 'claude',
+      account: waiting.account, accountId: null }), { outcome: 'unknown', reason: 'account-unavailable' });
+    const recovered = await scan(saved);
+    assert.equal(recovered.get('restored').account.email, saved.email);
+    assert.equal(recovered.pair('restored'), null);
   } finally { rmSync(input.root, { recursive: true, force: true }); }
 });
 

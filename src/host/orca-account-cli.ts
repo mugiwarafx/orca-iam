@@ -3,8 +3,8 @@ import { access, lstat, readFile, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { isAbsolute, normalize } from 'node:path'
 import {
-  IDENTITY_JSON_MAX_BYTES, parseSelectedIdentityJson, parseAccountRosterJson,
-  type AccountRoster, type IdentityProvider, type SelectedIdentity
+  IDENTITY_JSON_MAX_BYTES, parseSelectedIdentityJson, parseRosterResponse,
+  type IdentityProvider, type SelectedIdentity
 } from '../core/identity.ts'
 
 export type IdentityCliFailure = {
@@ -12,14 +12,14 @@ export type IdentityCliFailure = {
   reason: 'unsupported-host' | 'unavailable' | 'cancelled' | 'timeout' | 'output-limit'
 }
 export type IdentityCliResult = { state: 'ok'; selection: SelectedIdentity } | IdentityCliFailure
-export type AccountRosterResult = { state: 'ok'; roster: AccountRoster } | IdentityCliFailure
+export type AccountRosterResult = ({ state: 'ok' } & ReturnType<typeof parseRosterResponse>) | IdentityCliFailure
 type CommandResult<T> = { state: 'ok'; value: T } | IdentityCliFailure
 
 export type IdentityReader = (
   provider: IdentityProvider, options?: { signal?: AbortSignal }
 ) => Promise<IdentityCliResult>
 export type AccountRosterReader = (
-  provider: IdentityProvider, options?: { signal?: AbortSignal }
+  provider: IdentityProvider, options?: { signal?: AbortSignal; includeConflicts?: boolean }
 ) => Promise<AccountRosterResult>
 
 const APP = '/Applications/Orca.app'
@@ -208,10 +208,11 @@ export async function runAccountList(
 }
 
 export async function runAccountRoster(
-  provider: IdentityProvider, launch: CliLaunch, signal?: AbortSignal
+  provider: IdentityProvider, launch: CliLaunch, signal?: AbortSignal, includeConflicts = false
 ): Promise<AccountRosterResult> {
-  const result = await runAccountCommand(provider, launch, parseAccountRosterJson, signal)
-  return result.state === 'ok' ? { state: 'ok', roster: result.value } : result
+  const result = await runAccountCommand(provider, launch,
+    (agent, text) => parseRosterResponse(agent, text, includeConflicts), signal)
+  return result.state === 'ok' ? { state: 'ok', ...result.value } : result
 }
 
 export const readLocalSelectedIdentity: IdentityReader = async (provider, options) => {
@@ -235,7 +236,7 @@ export const readLocalAccountRoster: AccountRosterReader = async (provider, opti
     return await runAccountRoster(provider, {
       executable: EXECUTABLE, cwd: RESOURCES,
       env: { ORCA_USER_DATA_PATH: process.env.ORCA_USER_DATA_PATH, HOME: process.env.HOME }
-    }, options?.signal)
+    }, options?.signal, options?.includeConflicts)
   } catch {
     return { state: 'unsupported', reason: 'unsupported-host' }
   }

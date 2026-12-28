@@ -1,5 +1,5 @@
 import { knownProvider, providerOf } from "./providers.ts";
-import { normalizeIdentityEmail, type AccountRoster } from "./identity.ts";
+import { normalizeIdentityEmail, type AccountRoster, type ConflictEmails } from "./identity.ts";
 import type { Policy } from "./policy.ts";
 
 export type NativeMetadataRow = Readonly<{
@@ -38,7 +38,7 @@ export type OpenAgentRow = Readonly<{
   currentWorkspace: boolean;
   active: boolean | null;
   account: Readonly<{
-    state: "detected" | "unavailable" | "unsupported" | "profile-conflict";
+    state: "detected" | "unavailable" | "unsupported" | "profile-conflict" | "sign-in-required";
     email: string | null;
     evidence: "last-launch" | "system-profile-now" | "session-profile" | null;
   }>;
@@ -54,6 +54,18 @@ export type OpenAgentSnapshot = Readonly<{
   unlinkedStatuses?: number;
   reason: "ready" | "invalid-input" | "scope-unknown";
 }>;
+
+/** Stable session coordinates only. A row number or an account ID cannot select a login. */
+export type ConflictTarget = Readonly<{ sessionId: string; tabId: string | null; terminalId: string | null }>;
+
+export function parseConflictTarget(value: unknown): ConflictTarget | null {
+  try {
+    const raw = fields(value, ["sessionId", "tabId", "terminalId"]);
+    if ((raw.tabId === null) === (raw.terminalId === null)) return null;
+    return { sessionId: id(raw.sessionId, 512), tabId: raw.tabId === null ? null : id(raw.tabId, 512),
+      terminalId: raw.terminalId === null ? null : id(raw.terminalId) };
+  } catch { return null; }
+}
 
 export type OpenAgentInput = Readonly<{
   context: unknown;
@@ -112,15 +124,32 @@ function detected(email: unknown, evidence: "last-launch" | "system-profile-now"
   const normalized = normalizeIdentityEmail(email);
   return normalized ? Object.freeze({ state: "detected", email: normalized, evidence }) : fallback;
 }
+const PROFILE_CONFLICT = Object.freeze({ state: "profile-conflict", email: null, evidence: null } as const);
+const SIGN_IN_REQUIRED = Object.freeze({ state: "sign-in-required", email: null, evidence: null } as const);
+
+// A saved profile can be identified even when its login cannot. Keep both
+// addresses and the account ID out of the observation and policy comparison.
+function hasLoginConflict(roster: AccountRoster, accountId: string): boolean {
+  if (roster.provider !== "claude" || Object.hasOwn(roster.byAccountId, accountId)) return false;
+  const homes = roster.managedHomes.map((value) => fields(value, ["accountId", "home"], ["loginMismatch"]))
+    .filter((home) => home.accountId === accountId);
+  return homes.length === 1 && homes[0]!.loginMismatch === true;
+}
 function safeRoster(rosters: readonly AccountRoster[] | undefined, provider: string): AccountRoster | null {
   if (!rosters) return null;
   const matches = list(rosters, 2).filter((value) => value && typeof value === "object" && (value as AccountRoster).provider === provider);
   if (matches.length !== 1) return null;
-  const roster = fields(matches[0], ["provider", "state", "byAccountId", "managedHomes", "systemEmail", "systemHome", "reason"]);
+  const roster = fields(matches[0], ["provider", "state", "byAccountId", "managedHomes", "systemEmail", "systemHome", "reason"], ["signInRequiredIds"]);
   if (roster.state !== "ready" || roster.reason !== "roster-ready") return null;
   const emails = roster.byAccountId;
   if (!emails || typeof emails !== "object" || Array.isArray(emails)) invalid();
   const names = Object.keys(emails);
+  if (roster.signInRequiredIds !== undefined) {
+    if (provider !== "claude") invalid();
+    for (const saved of list(roster.signInRequiredIds, 100)) {
+      if (Object.hasOwn(emails, id(saved, 256))) invalid();
+    }
+  }
   if (names.length > 100) invalid();
   const checked = fields(emails, [], names);
   for (const name of names) {
@@ -212,12 +241,8 @@ export function projectOpenAgents(input: OpenAgentInput): OpenAgentSnapshot {
               const expected = claim.accountId === null ? roster.systemEmail
                 : typeof claim.accountId === "string" && Object.hasOwn(roster.byAccountId, claim.accountId) ? roster.byAccountId[claim.accountId] : null;
               if (claim.source === "profile-conflict" && claim.email === null && typeof claim.accountId === "string"
-                && !Object.hasOwn(roster.byAccountId, claim.accountId)
-                && roster.managedHomes.some((value) => {
-                  const home = fields(value, ["accountId", "home"], ["loginMismatch"]);
-                  return home.accountId === claim.accountId && home.loginMismatch === true;
-                })) {
-                account = Object.freeze({ state: "profile-conflict", email: null, evidence: null });
+                && hasLoginConflict(roster, claim.accountId)) {
+                account = PROFILE_CONFLICT;
               } else if (claim.source === "session-profile" && email && email === expected) {
                 account = detected(email, "session-profile", account);
                 accountId = claim.accountId as string | null;
@@ -262,9 +287,15 @@ export function projectOpenAgents(input: OpenAgentInput): OpenAgentSnapshot {
         let accountId: string | null = null;
         const roster = safeRoster(rosters, provider);
         if (roster && receipt.evidence !== "none" && receipt.owner !== "unknown") {
-          if (receipt.kind === "managed" && typeof receipt.accountId === "string" && Object.hasOwn(roster.byAccountId, receipt.accountId)) {
-            account = detected(roster.byAccountId[receipt.accountId], "last-launch", account);
-            if (account.state === "detected") accountId = receipt.accountId;
+          if (receipt.kind === "managed" && typeof receipt.accountId === "string") {
+            if (hasLoginConflict(roster, receipt.accountId)) {
+              account = PROFILE_CONFLICT;
+            } else if (roster.signInRequiredIds?.includes(receipt.accountId)) {
+              account = SIGN_IN_REQUIRED;
+            } else if (Object.hasOwn(roster.byAccountId, receipt.accountId)) {
+              account = detected(roster.byAccountId[receipt.accountId], "last-launch", account);
+              if (account.state === "detected") accountId = receipt.accountId;
+            }
           } else if (provider === "codex" && receipt.kind === "system" && receipt.accountId === null) {
             account = detected(roster.systemEmail, "system-profile-now", account);
           }
@@ -281,6 +312,30 @@ export function projectOpenAgents(input: OpenAgentInput): OpenAgentSnapshot {
     return Object.freeze({ state: "ready", projectId, currentWorkspaceLabel, rows: Object.freeze(output), partial,
       ...(unlinkedStatuses ? { unlinkedStatuses } : {}), reason: "ready" });
   } catch { return unavailable("invalid-input"); }
+}
+
+/** Resolve just the clicked warning from the same scan that produced the visible rows. */
+export function revealConflict(
+  target: ConflictTarget, snapshot: OpenAgentSnapshot, nativeRows: readonly NativeMetadataRow[],
+  sessionProfiles: readonly SessionProfileMatch[], conflicts: ReadonlyMap<string, ConflictEmails>
+): (ConflictEmails & { key: string }) | null {
+  if (snapshot.state !== "ready") return null;
+  const matches = snapshot.rows.filter(({ details }) => details.sessionId === target.sessionId
+    && details.tabId === target.tabId && details.terminalId === target.terminalId);
+  const row = matches[0];
+  if (matches.length !== 1 || !row || row.account.state !== "profile-conflict"
+    || (row.provider !== "claude" && !(row.surface === "terminal" && row.provider === "claude-agent-teams"))) return null;
+  const ids = row.surface === "native"
+    ? nativeRows.filter((entry) => entry.provider === "claude" && entry.rowId === target.tabId
+      && entry.sessionId === target.sessionId && entry.account.kind === "managed"
+      && entry.account.evidence !== "none" && entry.account.owner !== "unknown").map((entry) => entry.account.accountId)
+    : sessionProfiles.filter((entry) => entry.provider === "claude" && entry.terminalId === target.terminalId
+      && entry.sessionId === target.sessionId && entry.source === "profile-conflict" && entry.email === null).map((entry) => entry.accountId);
+  if (ids.length !== 1 || !ids[0]) return null;
+  const pair = conflicts.get(ids[0]);
+  const savedEmail = normalizeIdentityEmail(pair?.savedEmail);
+  const loginEmail = normalizeIdentityEmail(pair?.loginEmail);
+  return savedEmail && loginEmail ? { key: row.key, savedEmail, loginEmail } : null;
 }
 
 export type AgentObservationComparison = Readonly<{
@@ -310,7 +365,7 @@ export function compareAgentObservation(policy: Policy, input: Readonly<{
     accountId = raw.accountId === null ? null : id(raw.accountId, 256);
     if (accountId !== null && /[^!-~]/.test(accountId)) invalid();
     account = fields(raw.account, ["state", "email", "evidence"]);
-    if (!["detected", "unavailable", "unsupported", "profile-conflict"].includes(account.state as string)) invalid();
+    if (!["detected", "unavailable", "unsupported", "profile-conflict", "sign-in-required"].includes(account.state as string)) invalid();
     email = account.email === null ? null : normalizeIdentityEmail(account.email);
     if (account.state === "detected") {
       if (!email || !["last-launch", "system-profile-now", "session-profile"].includes(account.evidence as string)) invalid();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectOpenAgents, compareAgentObservation } from "./agents.ts";
+import { projectOpenAgents, compareAgentObservation, parseConflictTarget, revealConflict } from "./agents.ts";
 import { parseAccountRosterJson } from "./identity.ts";
 import { parsePolicy } from "./policy.ts";
 
@@ -129,13 +129,13 @@ test("Claude session profile matches require exact workspace, terminal, session 
   assert.equal(collision.rows[0].account.state, "unavailable");
 });
 
-test("a Claude login conflict is scoped to its terminal and never identifies a user or satisfies an allowlist", () => {
+test("a Claude login conflict is scoped to its terminal or native account and never satisfies an allowlist", () => {
   const conflict = { accountId: "account-example", home: "/synthetic/claude-profiles/account-example/home", loginMismatch: true };
   const blocked = { ...roster(), byAccountId: {}, managedHomes: [conflict] };
   const claim = { workspaceId: "alpha", terminalId: "one", sessionId: "session-one", provider: "claude", email: null, accountId: conflict.accountId, source: "profile-conflict" };
   const render = (claims, accounts = blocked) => projectOpenAgents({ ...input(), rosters: [accounts], nativeRows: [native()], sessionProfiles: claims });
   const snapshot = render([claim]);
-  assert.deepEqual(snapshot.rows.map((row) => row.account.state), ["profile-conflict", "unavailable", "unavailable"]);
+  assert.deepEqual(snapshot.rows.map((row) => row.account.state), ["profile-conflict", "unavailable", "profile-conflict"]);
   assert(snapshot.rows.every((row) => row.account.email === null && row.details.accountId === null));
   assert.doesNotMatch(JSON.stringify(snapshot), /account-example|synthetic|@example/);
   const observed = compareAgentObservation(policy([{ accountId: conflict.accountId }]), {
@@ -148,6 +148,50 @@ test("a Claude login conflict is scoped to its terminal and never identifies a u
     assert.equal(render([{ ...claim, ...changed }]).rows[0].account.state, "unavailable");
   }
   assert.equal(render([claim, claim]).rows[0].account.state, "unavailable");
+  const target = { sessionId: claim.sessionId, terminalId: "one", tabId: null };
+  const emails = { savedEmail: "saved@example.org", loginEmail: "different@example.org" };
+  const details = new Map([[claim.accountId, emails]]);
+  assert.deepEqual(parseConflictTarget(target), target);
+  for (const invalid of [null, {}, { ...target, sessionId: "" }, { ...target, terminalId: null },
+    { ...target, tabId: "native-tab" }, { ...target, accountId: "other" }]) assert.equal(parseConflictTarget(invalid), null);
+  assert.deepEqual(revealConflict(target, snapshot, [], [claim], details), { key: snapshot.rows[0].key, ...emails });
+  assert.equal(revealConflict(target, snapshot, [], [claim, claim], details), null);
+  assert.equal(revealConflict(target, snapshot, [], [], details), null);
+  assert.equal(revealConflict(target, snapshot, [], [claim], new Map()), null);
+  const teams = projectOpenAgents({ ...input(), batches: [batch("alpha", [agent("one", { agent: "claude-agent-teams" })])],
+    rosters: [blocked], sessionProfiles: [claim] });
+  assert.deepEqual(revealConflict(target, teams, [], [claim], details), { key: teams.rows[0].key, ...emails });
+});
+
+test("a native Claude conflict needs an exact saved profile, regardless of the globally selected account", () => {
+  const shared = { createdAt: 1, updatedAt: 2, lastAuthenticatedAt: 2, authMethod: "subscription-oauth" };
+  const conflict = { ...shared, id: "account-example", email: "saved@example.org", needsSignIn: true,
+    home: "/synthetic/claude-profiles/account-example/home",
+    mismatchedLogin: { email: "other@example.org", organizationName: null, organizationUuid: null } };
+  const healthy = { ...shared, id: "healthy", email: "valid@example.org" };
+  const receipt = native().account;
+  for (const activeAccountId of [healthy.id, conflict.id, null]) {
+    const accounts = roster("claude", { accounts: [conflict, healthy], activeAccountId });
+    const render = (changes = {}, provider = "claude") => projectOpenAgents({
+      ...input(), rosters: [accounts], nativeRows: [native({ provider, account: { ...receipt, ...changes } })]
+    }).rows.at(-1);
+    for (const evidence of ["acquired-receipt", "launch-record"]) {
+      for (const owner of ["live", "saved"]) {
+        const row = render({ evidence, owner });
+        assert.deepEqual(row.account, { state: "profile-conflict", email: null, evidence: null });
+        assert.equal(row.details.accountId, null);
+        assert.doesNotMatch(JSON.stringify(row), /account-example|synthetic|@example/);
+        assert.equal(compareAgentObservation(policy([{ email: conflict.email }]), {
+          projectId: "project-example", account: row.account, provider: row.provider, accountId: row.details.accountId
+        }).outcome, "unknown");
+      }
+    }
+    for (const change of [{ evidence: "none" }, { owner: "unknown" }, { accountId: "missing" }, { kind: "system", accountId: null }]) {
+      assert.equal(render(change).account.state, "unavailable");
+    }
+    assert.equal(render({}, "codex").account.state, "unavailable");
+    assert.deepEqual(render({ accountId: "healthy" }).account, observed(healthy.email, "last-launch"));
+  }
 });
 
 test("policy red marks describe only well-identified observations and distinguish current system metadata", () => {

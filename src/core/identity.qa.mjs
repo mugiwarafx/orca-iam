@@ -3,7 +3,7 @@ import test from "node:test";
 import { evaluate, parsePolicy } from "./policy.ts";
 import {
   compareSelectedIdentity, parseSelectedIdentityJson, validateSelectedIdentity,
-  parseAccountRosterJson,
+  parseAccountRosterJson, parseRosterResponse,
   IDENTITY_ACCOUNT_MAX_COUNT, IDENTITY_JSON_MAX_BYTES,
 } from "./identity.ts";
 
@@ -206,6 +206,17 @@ test("a mismatched Claude login never supplies either email or overrides a healt
   assert.deepEqual(Object.keys(roster.byAccountId), [accountId]);
   assert.deepEqual(roster.managedHomes, [{ accountId: "conflicting", home, loginMismatch: true }]);
   assert.doesNotMatch(JSON.stringify(roster), /saved@example|foreign/i);
+  assert.deepEqual(parseRosterResponse("claude", text), { roster });
+  const preview = parseRosterResponse("claude", text, true);
+  assert.deepEqual(preview.roster, roster);
+  assert.deepEqual([...preview.conflicts], [["conflicting", {
+    savedEmail: "saved@example.org", loginEmail: "foreign@example.org"
+  }]]);
+  for (const rows of [[conflict, conflict], [{ ...conflict, home: undefined }],
+    [{ ...conflict, managedAuthRuntime: "wsl", wslDistro: "Example" }]]) {
+    const input = JSON.stringify(envelope("claude", { accounts: rows }));
+    assert.equal(parseRosterResponse("claude", input, true).conflicts, undefined);
+  }
   for (const needsSignIn of [true, undefined]) {
     unknown(observation("claude", { accounts: [row("claude", { mismatchedLogin, needsSignIn })] }), "sign-in-required");
   }
@@ -217,6 +228,7 @@ test("a mismatched Claude login never supplies either email or overrides a healt
     { ...mismatchedLogin, organizationUuid: [] }]) {
     const malformed = JSON.stringify(envelope("claude", { accounts: [row("claude"), { ...conflict, mismatchedLogin: invalid }] }));
     assert.equal(parseAccountRosterJson("claude", malformed).state, "unknown");
+    assert.equal(parseRosterResponse("claude", malformed, true).conflicts, undefined);
   }
 });
 

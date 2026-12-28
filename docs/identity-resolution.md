@@ -11,7 +11,8 @@ Opening the panel or refreshing its list reads the public workspace, terminal an
 | **Last launch** | A native tab's saved host record supplies a managed Orca account ID. A fresh provider roster supplies that ID's current email. | The email is current roster metadata for the saved profile. It does not prove historic or present credentials. |
 | **System profile now** | A Codex native launch record names the exact local system Codex home. The provider roster supplies eligible current system email metadata. | Current profile metadata cannot identify the credentials used by an earlier launch. Policy comparisons remain unknown even if the email matches or differs. |
 | **Session profile** | A Claude live-session metadata file uniquely matches the public terminal's provider session ID and workspace. Its containing known profile maps to a fresh roster email. | This establishes the observed profile association, not token precedence or live authentication. |
-| **Claude sign-in mismatch** | The session uniquely matches a profile folder where Orca reports a different login. | IAM withholds both emails and leaves the account unknown. Other profiles can still resolve. |
+| **Claude sign-in mismatch** | A terminal session or native chat maps to a saved Claude profile where Orca reports another login. | Both addresses stay hidden until you choose **Show emails**. The account stays unknown for policy checks. |
+| **Claude sign-in required** | A managed native Claude launch maps to a profile that needs authentication. | IAM withholds the old email and leaves the account unknown. |
 | **Unavailable** | No unique eligible association, missing metadata, unsupported runtime or failed read. | A global selected account never fills this gap. |
 
 Codex terminal account attribution is unavailable. Other providers can appear in the inventory with their real names and titles, but have no account detector here. A Claude system profile is not inferred from a native receipt's route alone.
@@ -40,13 +41,19 @@ The implementation follows the tagged [record contract](https://github.com/stabl
 
 Read-only/query-only prevents SQL data changes. SQLite can still create or use WAL shared-memory coordination files while reading an active database, as described in its [read-only WAL documentation](https://www.sqlite.org/wal.html#read_only_databases). This adapter does not promise zero filesystem bookkeeping effects. It avoids immutable mode because the live host can change the database.
 
+## Claude sign-in warnings
+
+Orca can [report a different login in a saved profile](https://github.com/stablyai/orca/blob/v1.4.324/src/main/claude-accounts/selection/observed-claude-managed-login.ts). A native chat needs a validated managed account record or an exact, unique launch folder. A terminal needs a unique live session match. IAM excludes the conflicting account from ordinary email lookups, the selected-account check and account matching. Other profiles can still resolve.
+
+**Show emails** requests a fresh check of the same local project, session and tab or terminal. Only the requesting panel receives the saved email and the reported sign-in for that warning. The pair stays separate from the inventory and status events. IAM clears it after 15 seconds, on **Hide emails**, when the panel is hidden or when the view changes. Background refreshes never request the pair. The two addresses may match if the organization differs.
+
+Neither address proves which account handled a message. Orca [excludes restored sessions from the launch hook](https://github.com/stablyai/orca/blob/v1.4.324/src/shared/plugins/events/plugin-hook-payloads.ts). IAM never switches accounts or restarts sessions.
+
 ## Claude terminal profile metadata
 
 After Detect, IAM reads only bounded `sessions/<pid>.json` metadata files beneath known Claude profile homes and the exact system profile. It does not open conversation JSONL, journals or credentials. A candidate must have a unique matching provider session ID, a live PID and a canonical working directory inside the exact catalog workspace. It does not inspect process arguments, environment or executable contents.
 
 IAM recognizes optional metadata seen in Claude Code 2.1.357. `promptedAt` must be a finite, nonnegative number. `asksForConvertedSkills` can be a boolean or `null`. The `waitingFor` field must be a bounded string. IAM discards these fields after validation. If a session file has an unexpected shape, IAM shows **Account unavailable** for Claude terminals in that scan because it cannot rule out a second match in the unreadable file.
-
-When Orca [reports a mismatched login](https://github.com/stablyai/orca/blob/v1.4.321/src/shared/agent-accounts/managed-account-types.ts), IAM validates and discards the conflicting login details. It excludes the saved account from email lookups, including native receipts and the selected-account check. The known folder still participates in duplicate checks. Only a unique live terminal match can trigger the warning. IAM never switches accounts or restarts sessions.
 
 The reader refuses symlink roots/files, repeated JSON members, missing profile evidence and duplicate associations. It bounds profile roots, directory entries and metadata file bytes. PID reuse, inherited credentials and edits to local metadata are still outside the proof supplied by this observation. Account observations are never an authorization boundary.
 
